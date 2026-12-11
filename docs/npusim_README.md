@@ -16,7 +16,8 @@ Four independent parts:
 
 ## Run
 
-From the folder that contains `npusim/` (the inner `vla-perf` folder), with the venv active:
+From the folder that contains `npusim/` (the inner `vla-perf` folder), with the venv active
+(setup, including installing GenZ: `docs/README.md`, Quick start):
 
 ```
 python -m npusim --list

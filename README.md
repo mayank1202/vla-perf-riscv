@@ -1,3 +1,7 @@
+> **This repository adds npusim**, a latency model for a quad-core RISC-V NPU, in
+> `vla-perf/npusim/`. Setup and quick start: [`docs/README.md`](docs/README.md).
+> The rest of this README is VLA-Perf's own.
+
 # VLA-Perf: Performance Modeling for Vision-Language-Action Models in Robotics
 
 This repository provides analytical performance modeling tools for **Vision-Language-Action (VLA)** models — the emerging class of foundation models that combine vision encoders, language model backbones, and action prediction heads to control robots directly from images and language instructions. 
