@@ -26,3 +26,10 @@ python -m npusim --hw quad_riscv_npu --workload openvla
 python -m npusim --workload openvla_oft --set workload.wrist_camera=true
 python -m npusim.gui            # browser GUI on http://127.0.0.1:8765
 ```
+
+## Licensing
+
+The repository keeps VLA-Perf's own licenses unchanged: the root `LICENSE` (Apache 2.0,
+NVIDIA, with GenZ under MIT as a third-party component) and `vla-perf/LICENSE` (MIT). The
+additions in this repository, `vla-perf/npusim/` and `docs/`, are under the MIT license in
+`vla-perf/npusim/LICENSE` and `docs/LICENSE` (Copyright (c) 2026 mayank1202).
