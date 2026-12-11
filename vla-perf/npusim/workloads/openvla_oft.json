@@ -1,0 +1,42 @@
+{
+ "name": "OpenVLA-OFT: parallel decoding of an 8-step chunk of 7-DoF actions in one pass",
+ "kpi": {
+  "type": "vla",
+  "actions_per_inference": 8,
+  "control_hz": 5,
+  "action_name": "actions"
+ },
+ "options": {
+  "wrist_camera": {
+   "value": false,
+   "label": "Wrist camera: a second image through both encoders, 256 more LLM tokens"
+  },
+  "proprio": {
+   "value": false,
+   "label": "Proprioceptive state: one extra LLM token"
+  }
+ },
+ "notes": "OpenVLA-OFT (Kim, Finn, Liang 2025): the OpenVLA backbone fine-tuned for parallel decoding with action chunking. 56 empty action embeddings (8 timesteps x 7 dimensions) are appended to the prompt, so one forward pass yields the whole chunk: there are no decode passes. Prompt = 256 visual tokens per image + 24 text tokens (text count assumed) + 56 action slots (+1 proprio token). Attention among the action slots is bidirectional; modeled as causal like the rest of the prefill (the 56 x 56 block is a small part). Not modeled: the small MLP action head on the 56 outputs (continuous L1-regression variant), the projectors, FiLM (OFT+). control_hz 5 kept from the OpenVLA workload for comparison.",
+ "stages": [
+  {
+   "name": "vision",
+   "model": "dinov2-large-patch14-vision",
+   "phase": "prefill",
+   "tokens": 256,
+   "repeat": "1 + wrist_camera"
+  },
+  {
+   "name": "vision",
+   "model": "siglip2-so400m-patch14-384-vision",
+   "phase": "prefill",
+   "tokens": 256,
+   "repeat": "1 + wrist_camera"
+  },
+  {
+   "name": "llm",
+   "model": "openvla-7b-llm",
+   "phase": "prefill",
+   "tokens": "256 + 256*wrist_camera + 24 + proprio + 56"
+  }
+ ]
+}

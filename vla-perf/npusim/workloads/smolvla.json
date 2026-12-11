@@ -1,0 +1,95 @@
+{
+ "name": "SmolVLA (lerobot/smolvla_base): 3 cameras, 50-action chunk, 10 flow steps",
+ "kpi": {
+  "type": "vla",
+  "actions_per_inference": 50,
+  "control_hz": 30
+ },
+ "notes": "Vision: SmolVLM2 SigLIP-B/16 at 512 px (1024 patches -> 64 tokens per camera; layer count and MLP width are the config defaults, 12 and 3072). VLM: first 16 of 32 SmolLM2 layers over 241 prefix tokens (192 image + 48 language + 1 state). Expert: width 720, FFN 2048, 16 layers alternating self-attention (attends to prefix + actions) and cross-attention (prefix only). Not modeled: pixel-shuffle connector, expert K/V projection of the cached prefix on cross-attention layers. control_hz assumed: 30 Hz, a typical LeRobot camera/control rate; set your robot's rate.",
+ "models": {
+  "custom/smolvla-vision": {
+   "vocab_size": 0,
+   "max_model_len": 1024,
+   "hidden_size": 768,
+   "intermediate_size": 3072,
+   "num_ffi": 1,
+   "num_encoder_layers": 12,
+   "num_decoder_layers": 0,
+   "num_attention_heads": 12,
+   "num_key_value_heads": 12,
+   "hidden_act": "gelu"
+  },
+  "custom/smolvla-vlm": {
+   "vocab_size": 0,
+   "max_model_len": 2048,
+   "hidden_size": 960,
+   "intermediate_size": 2560,
+   "num_ffi": 2,
+   "num_encoder_layers": 0,
+   "num_decoder_layers": 16,
+   "num_attention_heads": 15,
+   "num_key_value_heads": 5,
+   "head_dim": 64,
+   "hidden_act": "silu"
+  },
+  "custom/smolvla-expert-self": {
+   "vocab_size": 0,
+   "max_model_len": 2048,
+   "hidden_size": 720,
+   "intermediate_size": 2048,
+   "num_ffi": 2,
+   "num_encoder_layers": 0,
+   "num_decoder_layers": 8,
+   "num_attention_heads": 15,
+   "num_key_value_heads": 5,
+   "head_dim": 64,
+   "hidden_act": "silu"
+  },
+  "custom/smolvla-expert-cross": {
+   "vocab_size": 0,
+   "max_model_len": 2048,
+   "hidden_size": 720,
+   "intermediate_size": 2048,
+   "num_ffi": 2,
+   "num_encoder_layers": 0,
+   "num_decoder_layers": 8,
+   "num_attention_heads": 15,
+   "num_key_value_heads": 5,
+   "head_dim": 64,
+   "hidden_act": "silu"
+  }
+ },
+ "stages": [
+  {
+   "name": "vision",
+   "model": "custom/smolvla-vision",
+   "phase": "prefill",
+   "batch": 3,
+   "tokens": 1024
+  },
+  {
+   "name": "vlm",
+   "model": "custom/smolvla-vlm",
+   "phase": "prefill",
+   "tokens": 241
+  },
+  {
+   "name": "action",
+   "model": "custom/smolvla-expert-self",
+   "phase": "parallel_decode",
+   "context": 291,
+   "tokens": 50,
+   "self_attention": false,
+   "repeat": 10
+  },
+  {
+   "name": "action",
+   "model": "custom/smolvla-expert-cross",
+   "phase": "parallel_decode",
+   "context": 241,
+   "tokens": 50,
+   "self_attention": false,
+   "repeat": 10
+  }
+ ]
+}

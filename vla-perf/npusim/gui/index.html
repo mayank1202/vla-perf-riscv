@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>npusim</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface-0: #f6f6f4; --surface-1: #ffffff; --surface-2: #f0f0ee;
+  --border: #dddcd8; --grid: #e8e7e3;
+  --text-primary: #191919; --text-secondary: #666666; --text-muted: #8a8a8a;
+  --accent: #257de0;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  --good: #0aac23; --critical: #dc3c3d; --warning: #fbb315;
+  --good-text: #006c10; --critical-text: #b42b2c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface-0: #111111; --surface-1: #191919; --surface-2: #222222;
+    --border: #333333; --grid: #2a2a2a;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --text-muted: #7a7a7a;
+    --accent: #338ced;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    --good-text: #3ccf55; --critical-text: #f07a7b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--surface-0); color: var(--text-primary); }
+header { display: flex; align-items: baseline; gap: 16px; padding: 12px 20px;
+  border-bottom: 1px solid var(--border); background: var(--surface-1); }
+header h1 { font-size: 17px; margin: 0; font-weight: 650; }
+header .sub { color: var(--text-secondary); font-size: 13px; }
+.layout { display: grid; grid-template-columns: 340px 1fr; min-height: calc(100vh - 50px); }
+aside { border-right: 1px solid var(--border); background: var(--surface-1); padding: 14px 16px 40px;
+  overflow-y: auto; max-height: calc(100vh - 50px); position: sticky; top: 0; }
+main { padding: 18px 22px 60px; overflow-x: hidden; min-width: 0; }
+h2 { font-size: 15px; margin: 26px 0 10px; font-weight: 650; }
+h2:first-child { margin-top: 0; }
+h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary);
+  margin: 18px 0 8px; font-weight: 600; }
+label.f { display: grid; grid-template-columns: 1fr 120px; align-items: center; gap: 8px;
+  margin: 4px 0; font-size: 13px; color: var(--text-primary); }
+label.opt { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; font-size: 13px; cursor: pointer; }
+label.opt input { margin-top: 2px; }
+label.f.changed span::after { content: " ●"; color: var(--accent); font-size: 10px; }
+input, select, textarea, button { font: inherit; color: inherit; }
+input[type=number], input[type=text], select { width: 100%; padding: 4px 6px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); }
+input[type=checkbox] { justify-self: start; width: 16px; height: 16px; }
+textarea { width: 100%; min-height: 260px; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace;
+  border: 1px solid var(--border); border-radius: 6px; padding: 8px; background: var(--surface-1); }
+details { margin: 6px 0; }
+details > summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row > * { flex: 1; }
+button { border: 1px solid var(--border); background: var(--surface-2); border-radius: 6px;
+  padding: 6px 10px; cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600;
+  width: 100%; padding: 9px; margin-top: 14px; }
+button:disabled { opacity: .55; cursor: progress; }
+.small { font-size: 12px; color: var(--text-secondary); }
+.status { margin-top: 8px; font-size: 13px; color: var(--text-secondary); min-height: 20px; }
+.error { color: var(--critical-text); white-space: pre-wrap; font-size: 13px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+  padding: 14px 16px; margin-bottom: 14px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.kpi { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.kpi .l { font-size: 12px; color: var(--text-secondary); }
+.kpi .v { font-size: 20px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.kpi.subk .v { font-size: 16px; }
+.badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600;
+  margin-top: 4px; }
+.badge.good { color: var(--good-text); } .badge.bad { color: var(--critical-text); }
+.badge i { font-style: normal; display: inline-grid; place-items: center; width: 16px; height: 16px;
+  border-radius: 50%; color: #fff; font-size: 11px; }
+.badge.good i { background: var(--good); } .badge.bad i { background: var(--critical); }
+.warn { border-left: 4px solid var(--critical); padding: 8px 12px; background: var(--surface-1);
+  border-radius: 6px; margin-bottom: 10px; font-size: 13px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { color: var(--text-secondary); font-weight: 600; font-size: 12px; position: sticky; top: 0;
+  background: var(--surface-1); cursor: default; }
+th.sort { cursor: pointer; } th.sort:hover { color: var(--text-primary); }
+td.num, th.num { text-align: right; }
+.tablewrap { max-height: 460px; overflow: auto; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px;
+  vertical-align: -1px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-secondary);
+  margin: 4px 0 8px; }
+.meter { position: relative; height: 8px; background: var(--surface-2); border-radius: 4px; width: 90px;
+  display: inline-block; vertical-align: middle; margin-left: 6px; }
+.meter b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--s1); }
+.meter.over b { background: var(--critical); }
+svg text { fill: var(--text-secondary); font-size: 11px; }
+svg .val { fill: var(--text-primary); }
+svg .grid { stroke: var(--grid); stroke-width: 1; }
+svg .axis { stroke: var(--border); stroke-width: 1; }
+#tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px; font-size: 12px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.15); display: none; z-index: 10; white-space: pre; max-width: 420px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.empty { color: var(--text-secondary); padding: 40px 0; text-align: center; }
+.hist-del { color: var(--text-muted); border: none; background: none; padding: 0 4px; }
+@media (max-width: 1100px) { .two { grid-template-columns: 1fr; } }
+@media (max-width: 820px) { .layout { grid-template-columns: 1fr; } aside { position: static; max-height: none; } }
+</style>
+</head>
+<body>
+<header><h1>npusim</h1><span class="sub" id="hdr">NPU latency model for VLA and LLM workloads · runs locally</span></header>
+<div class="layout">
+<aside>
+  <h3>Workload</h3>
+  <select id="wl"></select>
+  <div class="small" id="wlinfo" style="margin-top:6px"></div>
+  <div id="wlopts"></div>
+  <details><summary>Edit workload JSON</summary>
+    <textarea id="wljson" spellcheck="false"></textarea>
+    <div class="row" style="margin-top:6px"><button id="wlreset">Reset to file</button></div>
+  </details>
+
+  <h3>Run</h3>
+  <label class="f"><span>Precision</span><select id="prec"></select></label>
+  <label class="f"><span>Batch (observations)</span><input type="number" id="batch" min="1" value="1"></label>
+  <label class="f"><span>Monte Carlo samples</span>
+    <select id="samples"><option value="0">off</option><option value="200" selected>200</option>
+    <option value="1000">1000</option></select></label>
+  <label class="f"><span>Re-plan check (samples)</span>
+    <select id="reopt"><option value="0" selected>off</option><option value="20">20</option></select></label>
+  <details><summary>What-if sweep (re-planned per point)</summary>
+    <label class="f"><span>Field</span><select id="sk1"><option value="">none</option></select></label>
+    <label class="f"><span>Values</span><input type="text" id="sv1" placeholder="e.g. 1,2,4,8"></label>
+    <label class="f"><span>Second field</span><select id="sk2"><option value="">none</option></select></label>
+    <label class="f"><span>Values</span><input type="text" id="sv2" placeholder="e.g. 40,80"></label>
+  </details>
+  <button class="primary" id="run">Run</button>
+  <div class="status" id="status"></div>
+
+  <h3>Hardware</h3>
+  <select id="hw"></select>
+  <div class="small" id="hwnotes" style="margin-top:6px"></div>
+  <div id="hwform"></div>
+  <div class="row" style="margin-top:8px"><button id="hwreset">Reset to file</button></div>
+  <details><summary>Monte Carlo ranges</summary><div class="small" id="ranges"></div></details>
+</aside>
+
+<main id="out"><div class="empty">Pick a workload and hardware, then press <b>Run</b>.<br>
+The first run of a workload takes longer while GenZ builds the model; later runs reuse it.</div></main>
+</div>
+<div id="tip"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (x, d = 1) => (x == null || isNaN(x)) ? "-" : Number(x).toLocaleString(undefined, {minimumFractionDigits: d, maximumFractionDigits: d});
+const SERIES = ["--s1","--s2","--s3","--s4","--s5","--s6","--s7","--s8"].map(v => `var(${v})`);
+const BOUND = {compute: SERIES[0], vector: SERIES[1], L2: SERIES[2], L3: SERIES[3], DDR: SERIES[4]};
+const LABELS = {
+  freq_ghz: "Clock (GHz)", cores: "Cores", rows: "Rows", cols: "Columns", per_core: "One per core",
+  min_rows_per_pass: "Rows for full use", dataflow: "Dataflow", accumulator_blocks: "Accumulator blocks", bits: "Width (bits)", overlaps_matrix: "Overlaps matrix unit",
+  mechanism: "Mechanism", kb: "Size (KB)", bytes_per_cycle: "Bandwidth (B/cycle/core)",
+  gb_per_s: "Bandwidth (GB/s)", efficiency: "Efficiency", latency_ns: "Latency (ns)",
+  capacity_gb: "Capacity (GB)", broadcast_via_l3: "Share reads via L3", prefetch_overlap: "Prefetch overlap",
+  exp_instructions: "exp instructions", vector_issue_efficiency: "Vector issue efficiency",
+  sync_cycles: "Core sync (cycles)"
+};
+const GROUPS = {"": "General", array: "Matrix array", vector: "Vector unit", attention: "Attention",
+  l2: "L2 (per core)", l3: "L3 (shared)", ddr: "DDR", costs: "Cost assumptions (costs.py)"};
+
+let OPT = null, HW0 = null, HW = null, WL0 = null, RES = null;
+let HIST = [];
+try { HIST = JSON.parse(localStorage.getItem("npusim-history") || "[]"); } catch (e) { HIST = []; }
+const saveHist = () => { try { localStorage.setItem("npusim-history", JSON.stringify(HIST)); } catch (e) {} };
+
+// ---------- tooltip ----------
+const tip = $("tip");
+document.addEventListener("mousemove", e => {
+  const t = e.target.closest && e.target.closest("[data-tip]");
+  if (!t) { tip.style.display = "none"; return; }
+  tip.textContent = t.getAttribute("data-tip");
+  tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - w - 8) + "px";
+  tip.style.top = Math.min(e.clientY + 14, innerHeight - h - 8) + "px";
+});
+
+// ---------- form ----------
+const get = (o, path) => path.split(".").reduce((a, k) => a == null ? a : a[k], o);
+function set(o, path, v) { const ks = path.split("."); let n = o;
+  ks.slice(0, -1).forEach(k => n = n[k]); n[ks[ks.length - 1]] = v; }
+function leaves(o, prefix = "") {
+  let out = [];
+  for (const [k, v] of Object.entries(o)) {
+    if (["name", "notes", "uncertain"].includes(k) && !prefix) continue;
+    const p = prefix + k;
+    if (v && typeof v === "object" && !Array.isArray(v)) out = out.concat(leaves(v, p + "."));
+    else out.push(p);
+  }
+  return out;
+}
+function labelFor(path) {
+  const ks = path.split("."), last = ks[ks.length - 1];
+  if (ks.includes("macs_per_pe_per_cycle")) return `MACs/PE/cycle, ${last}`;
+  return LABELS[last] || last.replace(/_/g, " ");
+}
+function renderHwForm() {
+  const groups = {};
+  for (const p of leaves(HW)) {
+    const top = p.includes(".") ? p.split(".")[0] : "";
+    (groups[top] = groups[top] || []).push(p);
+  }
+  const order = ["", "array", "vector", "attention", "l2", "l3", "ddr", "costs"];
+  const keys = order.filter(k => groups[k]).concat(Object.keys(groups).filter(k => !order.includes(k)));
+  let html = "";
+  for (const g of keys) {
+    html += `<h3>${esc(GROUPS[g] || g)}</h3>`;
+    for (const p of groups[g]) {
+      const v = get(HW, p), changed = JSON.stringify(v) !== JSON.stringify(get(HW0, p));
+      let input;
+      if (typeof v === "boolean") input = `<input type="checkbox" data-p="${p}" ${v ? "checked" : ""}>`;
+      else if (p === "attention.mechanism")
+        input = `<select data-p="${p}">${["auto","regular","flash"].map(m => `<option ${m === v ? "selected" : ""}>${m}</option>`).join("")}</select>`;
+      else if (p === "array.dataflow")
+        input = `<select data-p="${p}">${["outer_product","weight_stationary"].map(m => `<option ${m === v ? "selected" : ""}>${m}</option>`).join("")}</select>`;
+      else if (typeof v === "number") input = `<input type="number" step="any" data-p="${p}" value="${v}">`;
+      else input = `<input type="text" data-p="${p}" value="${esc(v)}">`;
+      html += `<label class="f${changed ? " changed" : ""}" title="${esc(p)}"><span>${esc(labelFor(p))}</span>${input}</label>`;
+    }
+  }
+  $("hwform").innerHTML = html;
+  $("hwform").querySelectorAll("[data-p]").forEach(el => el.addEventListener("change", () => {
+    const p = el.dataset.p, old = get(HW, p);
+    let v = el.type === "checkbox" ? el.checked : el.value;
+    if (typeof old === "number") { v = parseFloat(v); if (isNaN(v)) v = old; }
+    set(HW, p, v);
+    el.closest("label").classList.toggle("changed", JSON.stringify(v) !== JSON.stringify(get(HW0, p)));
+    if (p.includes("macs_per_pe_per_cycle")) fillPrecision();
+  }));
+  const u = HW.uncertain || {};
+  $("ranges").innerHTML = Object.keys(u).length
+    ? Object.entries(u).map(([k, r]) => `${esc(k)}: ${r[0]} to ${r[1]}`).join("<br>")
+    : "none";
+}
+function fillPrecision() {
+  const cur = $("prec").value, ps = Object.keys(get(HW, "array.macs_per_pe_per_cycle") || {int8: 1});
+  $("prec").innerHTML = ps.map(p => `<option ${p === cur ? "selected" : ""}>${p}</option>`).join("");
+}
+function fillSweep() {
+  const fields = leaves(HW).filter(p => typeof get(HW, p) === "number");
+  for (const id of ["sk1", "sk2"]) {
+    const cur = $(id).value;
+    $(id).innerHTML = `<option value="">none</option>` +
+      fields.map(f => `<option value="${f}" ${f === cur ? "selected" : ""}>${esc(f)}</option>`).join("");
+  }
+}
+function selectHw(name) {
+  HW0 = JSON.parse(JSON.stringify(OPT.hardware[name])); HW = JSON.parse(JSON.stringify(HW0));
+  $("hwnotes").textContent = HW.notes || "";
+  renderHwForm(); fillPrecision(); fillSweep();
+}
+function selectWl(name) {
+  WL0 = OPT.workloads[name];
+  $("wljson").value = JSON.stringify(WL0, null, 1);
+  wlInfo();
+}
+function wlOptions(w) {
+  // Workload switches declared under "options": checkboxes that edit the JSON's values
+  const opts = Object.entries(w.options || {});
+  $("wlopts").innerHTML = opts.map(([k, o]) => `<label class="opt"><input type="checkbox" data-o="${esc(k)}" ${o.value ? "checked" : ""}><span>${esc(o.label || k)}</span></label>`).join("");
+  $("wlopts").querySelectorAll("input").forEach(el => el.addEventListener("change", () => {
+    let cur; try { cur = JSON.parse($("wljson").value); } catch (e) { return; }
+    cur.options[el.dataset.o].value = el.checked;
+    $("wljson").value = JSON.stringify(cur, null, 1);
+    wlInfo();
+  }));
+}
+function wlInfo() {
+  let w; try { w = JSON.parse($("wljson").value); } catch (e) { $("wlinfo").innerHTML = `<span class="error">JSON error: ${esc(e.message)}</span>`; return; }
+  wlOptions(w);
+  const k = w.kpi || {};
+  $("wlinfo").innerHTML = esc(w.name || "") + (w.stages ? `<br>${w.stages.length} stages: ${esc(w.stages.map(s => s.name).join(", "))}` : "")
+    + (k.control_hz ? `<br>${k.actions_per_inference || ""} ${esc(k.action_name || "actions")} per inference, ${k.control_hz} Hz control` : "");
+}
+function hwDiff() {
+  return leaves(HW).filter(p => JSON.stringify(get(HW, p)) !== JSON.stringify(get(HW0, p)))
+    .map(p => `${p}=${get(HW, p)}`);
+}
+
+// ---------- charts (plain SVG) ----------
+let W = 760;                     // chart width in px, set from the page width at render
+function stackBars(rows, names, colors, unit) {
+  const lab = 90, right = 70, bh = 22, gap = 12;
+  const max = Math.max(...rows.map(r => r.total)) || 1;
+  const sx = v => v / max * (W - lab - right);
+  const H = rows.length * (bh + gap) + 24;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">`;
+  for (let t = 0; t <= 4; t++) {
+    const x = lab + sx(max * t / 4);
+    s += `<line class="grid" x1="${x}" x2="${x}" y1="0" y2="${H - 18}"/><text x="${x}" y="${H - 4}" text-anchor="middle">${fmt(max * t / 4, 0)}</text>`;
+  }
+  rows.forEach((r, i) => {
+    const y = i * (bh + gap) + 4; let x = lab;
+    s += `<text x="${lab - 8}" y="${y + bh / 2 + 4}" text-anchor="end" class="val">${esc(r.label)}</text>`;
+    names.forEach((n, j) => {
+      const w = sx(r.parts[n] || 0); if (w <= 0) return;
+      s += `<rect x="${x}" y="${y}" width="${Math.max(0, w - 2)}" height="${bh}" rx="3" fill="${colors[j]}" data-tip="${esc(r.label)} · ${esc(n)}\n${fmt(r.parts[n])} ${unit} (${fmt(100 * r.parts[n] / r.total, 0)}%)"/>`;
+      x += w;
+    });
+    s += `<text x="${x + 6}" y="${y + bh / 2 + 4}" class="val">${fmt(r.total)} ${unit}</text>`;
+  });
+  return s + `</svg>`;
+}
+function hBars(items, unit) {
+  const lab = 200, right = 80, bh = 16, gap = 6;
+  const max = Math.max(...items.map(i => i.value)) || 1;
+  const H = items.length * (bh + gap) + 6;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">`;
+  items.forEach((it, i) => {
+    const y = i * (bh + gap) + 2, w = it.value / max * (W - lab - right);
+    s += `<text x="${lab - 8}" y="${y + bh - 4}" text-anchor="end" class="val">${esc(it.label)}</text>`;
+    s += `<rect x="${lab}" y="${y}" width="${Math.max(2, w)}" height="${bh}" rx="3" fill="${it.color}" data-tip="${esc(it.tip)}"/>`;
+    s += `<text x="${lab + w + 6}" y="${y + bh - 4}">${fmt(it.value)} ${unit}</text>`;
+  });
+  return s + `</svg>`;
+}
+function histogram(h, marks) {
+  const H = 190, pad = 34, n = h.counts.length, max = Math.max(...h.counts) || 1;
+  const x0 = h.lo, x1 = h.lo + h.width * n, sx = v => pad + (v - x0) / (x1 - x0) * (W - 2 * pad);
+  const bw = (W - 2 * pad) / n;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">`;
+  h.counts.forEach((c, i) => {
+    const bh = c / max * (H - 60), x = pad + i * bw;
+    s += `<rect x="${x + 1}" y="${H - 24 - bh}" width="${Math.max(1, bw - 2)}" height="${bh}" rx="2" fill="${SERIES[0]}" data-tip="${fmt(h.lo + i * h.width)} to ${fmt(h.lo + (i + 1) * h.width)} ms\n${c} samples"/>`;
+  });
+  s += `<line class="axis" x1="${pad}" x2="${W - pad}" y1="${H - 24}" y2="${H - 24}"/>`;
+  marks.forEach(([name, v], i) => {
+    const x = sx(v), y = i % 2 ? 24 : 10;
+    s += `<line x1="${x}" x2="${x}" y1="${y + 4}" y2="${H - 24}" stroke="var(--text-secondary)" stroke-dasharray="3 3"/>`;
+    s += `<text x="${x}" y="${y}" text-anchor="middle" class="val">${name} ${fmt(v)}</text>`;
+  });
+  for (let t = 0; t <= 4; t++) { const v = x0 + (x1 - x0) * t / 4;
+    s += `<text x="${sx(v)}" y="${H - 8}" text-anchor="middle">${fmt(v, 0)} ms</text>`; }
+  return s + `</svg>`;
+}
+function dumbbell(items, center) {
+  const lab = 260, right = 40, rh = 22, H = items.length * rh + 28;
+  const lo = Math.min(...items.map(i => Math.min(i.low, i.high)), center);
+  const hi = Math.max(...items.map(i => Math.max(i.low, i.high)), center);
+  const span = (hi - lo) || 1, sx = v => lab + (v - lo) / span * (W - lab - right);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">`;
+  s += `<line x1="${sx(center)}" x2="${sx(center)}" y1="0" y2="${H - 20}" stroke="var(--border)" stroke-dasharray="3 3"/>`;
+  items.forEach((it, i) => {
+    const y = i * rh + 12;
+    s += `<text x="${lab - 8}" y="${y + 4}" text-anchor="end" class="val">${esc(it.field)}</text>`;
+    s += `<line x1="${sx(it.low)}" x2="${sx(it.high)}" y1="${y}" y2="${y}" stroke="var(--text-muted)" stroke-width="2"/>`;
+    s += `<circle cx="${sx(it.low)}" cy="${y}" r="5" fill="${SERIES[0]}" stroke="var(--surface-1)" stroke-width="2" data-tip="${esc(it.field)}, lowest third\nmedian ${fmt(it.low)} ms"/>`;
+    s += `<circle cx="${sx(it.high)}" cy="${y}" r="5" fill="${SERIES[1]}" stroke="var(--surface-1)" stroke-width="2" data-tip="${esc(it.field)}, highest third\nmedian ${fmt(it.high)} ms"/>`;
+  });
+  for (let t = 0; t <= 4; t++) { const v = lo + span * t / 4;
+    s += `<text x="${sx(v)}" y="${H - 4}" text-anchor="middle">${fmt(v, 0)} ms</text>`; }
+  return s + `</svg>`;
+}
+function lineChart(xs, series, xlabel) {
+  const longest = Math.max(0, ...series.map(s => (s.name || "").length));
+  const H = 260, padL = 56, padR = 20 + 7 * longest, padT = 26, padB = 34;
+  const numeric = xs.every(x => typeof x === "number");
+  const xv = numeric ? xs : xs.map((_, i) => i);
+  const xmin = Math.min(...xv), xmax = Math.max(...xv);
+  const ys = series.flatMap(s => s.values), ymax = Math.max(...ys) * 1.08, ymin = 0;
+  const sx = v => padL + (xmax === xmin ? 0.5 : (v - xmin) / (xmax - xmin)) * (W - padL - padR);
+  const sy = v => H - padB - (v - ymin) / (ymax - ymin) * (H - padT - padB);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">`;
+  for (let t = 0; t <= 4; t++) { const v = ymin + (ymax - ymin) * t / 4;
+    s += `<line class="grid" x1="${padL}" x2="${W - padR}" y1="${sy(v)}" y2="${sy(v)}"/><text x="${padL - 6}" y="${sy(v) + 4}" text-anchor="end">${fmt(v, 0)}</text>`; }
+  xs.forEach((x, i) => s += `<text x="${sx(xv[i])}" y="${H - padB + 16}" text-anchor="middle">${esc(x)}</text>`);
+  s += `<text x="${(padL + W - padR) / 2}" y="${H - 4}" text-anchor="middle">${esc(xlabel)}</text>`;
+  s += `<text x="${padL - 6}" y="12" text-anchor="end">ms</text>`;
+  series.forEach((se, j) => {
+    const pts = se.values.map((v, i) => `${sx(xv[i])},${sy(v)}`).join(" ");
+    s += `<polyline points="${pts}" fill="none" stroke="${SERIES[j % 8]}" stroke-width="2"/>`;
+    se.values.forEach((v, i) => s += `<circle cx="${sx(xv[i])}" cy="${sy(v)}" r="5" fill="${SERIES[j % 8]}" stroke="var(--surface-1)" stroke-width="2" data-tip="${esc(se.name ? se.name + ", " : "")}${esc(xlabel)} = ${esc(xs[i])}\n${fmt(v)} ms (${fmt(1000 / v, 2)} Hz)"/>`);
+    if (se.name) s += `<text x="${sx(xv[xv.length - 1]) + 10}" y="${sy(se.values[se.values.length - 1]) + 4}" class="val">${esc(se.name)}</text>`;
+  });
+  return s + `</svg>`;
+}
+const legend = (names, colors) => `<div class="legend">${names.map((n, i) => `<span><span class="sw" style="background:${colors[i]}"></span>${esc(n)}</span>`).join("")}</div>`;
+const meter = (v, cap) => `<span class="meter${v > cap ? " over" : ""}"><b style="width:${Math.min(100, 100 * v / cap)}%"></b></span>`;
+
+// ---------- results ----------
+let SORT = {key: "ms_total", dir: -1};
+function planTable() {
+  const pk = RES.peaks, rows = [...RES.plan].sort((a, b) => {
+    const x = a[SORT.key], y = b[SORT.key];
+    return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * SORT.dir; });
+  const cols = [["stage","Stage"],["op","Operator"],["split","Cores"],["tile","Tile / mechanism"],["bound","Limited by"],
+    ["ms_per_op","ms per op"],["ms_total","ms total"],["l2_kb","L2 KB/core"],["l3_kb","L3 KB"]];
+  let h = `<table><thead><tr>${cols.map(([k, n]) => `<th class="sort${["ms_per_op","ms_total","l2_kb","l3_kb"].includes(k) ? " num" : ""}" data-k="${k}">${n}${SORT.key === k ? (SORT.dir < 0 ? " ▼" : " ▲") : ""}</th>`).join("")}</tr></thead><tbody>`;
+  for (const r of rows) h += `<tr><td>${esc(r.stage)}</td><td>${esc(r.op)}</td><td>${esc(r.split)}</td><td>${esc(r.tile)}</td>
+    <td><span class="sw" style="background:${BOUND[r.bound] || SERIES[7]}"></span>${esc(r.bound)}</td>
+    <td class="num">${fmt(r.ms_per_op, 3)}</td><td class="num">${fmt(r.ms_total)}</td>
+    <td class="num">${fmt(r.l2_kb, 0)}${meter(r.l2_kb, pk.l2_cap_kb)}</td>
+    <td class="num">${fmt(r.l3_kb, 0)}${meter(r.l3_kb, pk.l3_cap_kb)}${r.l3_over ? " ⚠" : ""}</td></tr>`;
+  return h + `</tbody></table>`;
+}
+function kpiCards() {
+  return `<div class="kpis">` + RES.kpi.rows.map(([l, v]) => {
+    const sub = l.startsWith("  ");
+    let badge = "";
+    if (/keeps up/.test(v)) { badge = `<div class="badge good"><i>✓</i>keeps up</div>`; v = v.replace(" keeps up", ""); }
+    if (/too slow/.test(v)) { badge = `<div class="badge bad"><i>✕</i>too slow: robot waits</div>`; v = v.replace(/ too slow.*$/, ""); }
+    return `<div class="kpi${sub ? " subk" : ""}"><div class="l">${esc(l.trim())}</div><div class="v">${esc(v)}</div>${badge}</div>`;
+  }).join("") + `</div>`;
+}
+function kpiValue(label) { const r = RES.kpi.rows.find(([l]) => l.trim().startsWith(label)); return r ? r[1] : "-"; }
+function render() {
+  const r = RES, names = r.stage_names, colors = names.map((_, i) => SERIES[i % 8]);
+  const pk = r.peaks, wl = r.workload;
+  W = Math.max(560, Math.min(1500, $("out").clientWidth - 40));
+  $("hdr").textContent = `${r.hardware.name} · ${wl.name} · ${r.precision} · batch ${r.batch} · ${fmt(r.elapsed_s, 1)} s`;
+  let h = "";
+  if (wl.weights_over_capacity) h += `<div class="warn">Weights (${fmt(wl.weights_gb, 2)} GB) exceed DDR capacity (${fmt(r.hardware.ddr_capacity_gb, 0)} GB).</div>`;
+  if (pk.l3_over) h += `<div class="warn">${pk.l3_over} operator(s) hold more than L3 capacity.</div>`;
+  h += `<h2>KPIs (${r.kpi.kind.toUpperCase()}, best plan, nominal values)</h2>` + kpiCards();
+
+  const stackRows = ["best", "tokens", "heads"].map(p => ({label: p, parts: r.policies[p].stages, total: r.policies[p].total}));
+  h += `<h2>Where the time goes</h2><div class="card">${legend(names, colors)}${stackBars(stackRows, names, colors, "ms")}
+    <div class="small">Policies: best = core split chosen per operator; tokens = split rows only; heads = heads or experts where present, else output channels.
+    DDR floor ${fmt(r.ddr_floor_ms, 0)} ms (${fmt(r.ddr_gb, 2)} GB at achievable bandwidth) · without prefetch overlap ${fmt(r.no_prefetch_ms)} ms.</div></div>`;
+
+  const top = [...r.plan].sort((a, b) => b.ms_total - a.ms_total).slice(0, 12);
+  const bounds = [...new Set(top.map(t => t.bound))];
+  h += `<h2>Top operators</h2><div class="card">${legend(bounds.map(b => "limited by " + b), bounds.map(b => BOUND[b] || SERIES[7]))}
+    ${hBars(top.map(t => ({label: `${t.stage} · ${t.op}`, value: t.ms_total, color: BOUND[t.bound] || SERIES[7],
+      tip: `${t.stage} · ${t.op}\n${fmt(t.ms_total)} ms in total, ${fmt(t.ms_per_op, 3)} ms per op\ncores ${t.split}, ${t.tile}\nlimited by ${t.bound}`})), "ms")}</div>`;
+
+  h += `<div class="two"><div><h2>Memory</h2><div class="card"><div class="kpis">
+      <div class="kpi"><div class="l">Peak L2 per core</div><div class="v">${fmt(pk.l2_kb, 0)} KB</div><div class="small">of ${fmt(pk.l2_cap_kb, 0)} KB · ${esc(pk.l2_op || "")}</div></div>
+      <div class="kpi"><div class="l">Peak L3 (shared)</div><div class="v">${fmt(pk.l3_kb, 0)} KB</div><div class="small">of ${fmt(pk.l3_cap_kb, 0)} KB · ${esc(pk.l3_op || "")}</div></div>
+      <div class="kpi"><div class="l">Weights</div><div class="v">${fmt(wl.weights_gb, 2)} GB</div><div class="small">DDR capacity ${fmt(r.hardware.ddr_capacity_gb, 0)} GB</div></div>
+    </div></div></div>
+    <div><h2>Regular attention fits L2 up to N keys</h2><div class="card">
+    <table><thead><tr><th>Head dim d</th><th class="num">Ping-pong</th><th class="num">Single buffers</th></tr></thead><tbody>
+    ${r.fit.table.map(t => `<tr><td>${t.d}</td><td class="num">${t.pingpong}</td><td class="num">${t.single}</td></tr>`).join("")}</tbody></table>
+    <div class="small" style="margin-top:6px">${r.fit.rows}-row blocks, ${fmt(r.fit.l2_kb, 0)} KB L2. Longer sequences use flash attention.</div>
+    </div></div></div>`;
+
+  h += `<h2>Plan (best policy)</h2><div class="card"><div class="small" style="margin-bottom:6px">Cores: matmul heads × tokens × channels; attention KV heads × rows × keys. Click a column to sort.</div>
+    <div class="tablewrap" id="plan">${planTable()}</div></div>`;
+
+  if (r.montecarlo) {
+    const mc = r.montecarlo, b = mc.policies.best;
+    h += `<h2>Monte Carlo, best plan (${mc.samples} samples)</h2><div class="card">
+      ${histogram(mc.hist, [["P10", b.p10], ["P50", b.p50], ["P90", b.p90]])}
+      <table><thead><tr><th>Policy</th><th class="num">P10 ms</th><th class="num">P50 ms</th><th class="num">P90 ms</th></tr></thead><tbody>
+      ${Object.entries(mc.policies).map(([p, q]) => `<tr><td>${p}</td><td class="num">${fmt(q.p10)}</td><td class="num">${fmt(q.p50)}</td><td class="num">${fmt(q.p90)}</td></tr>`).join("")}
+      </tbody></table>${mc.reopt ? `<div class="small" style="margin-top:6px">Re-planning each of ${mc.reopt.samples} samples gains ${fmt(mc.reopt.median_pct)}% median, ${fmt(mc.reopt.max_pct)}% max.</div>` : ""}
+      </div>
+      <h2>Which uncertain value matters</h2><div class="card">${legend(["lowest third of the range", "highest third"], [SERIES[0], SERIES[1]])}
+      ${dumbbell(mc.sensitivity, b.p50)}<div class="small">Median total latency when each field is in the lowest vs highest third of its range; dashed line = overall median.</div></div>`;
+  }
+
+  if (r.sweep) {
+    const sw = r.sweep, xs = sw.values[0];
+    const series = sw.keys.length > 1
+      ? sw.values[1].map((v, j) => ({name: `${sw.keys[1]}=${v}`, values: sw.grid.map(row => row[j])}))
+      : [{name: "", values: sw.grid.map(row => row[0])}];
+    h += `<h2>What-if sweep</h2><div class="card">${series.length > 1 ? legend(series.map(s => s.name), series.map((_, j) => SERIES[j % 8])) : ""}
+      ${lineChart(xs, series, sw.keys[0])}
+      <table><thead><tr><th>${esc(sw.keys[0])}</th>${series.map(s => `<th class="num">${esc(s.name || "total ms")}</th>`).join("")}</tr></thead><tbody>
+      ${xs.map((x, i) => `<tr><td>${esc(x)}</td>${series.map(s => `<td class="num">${fmt(s.values[i])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  }
+
+  h += `<h2>Compare runs</h2><div class="card">${historyTable()}</div>`;
+  h += `<h2>Workload stages</h2><div class="card"><table><thead><tr><th>Stage</th><th>Model</th><th>Phase</th><th class="num">Repeat</th><th class="num">GMAC</th><th>Notes</th></tr></thead><tbody>
+    ${wl.stages.map(s => `<tr><td>${esc(s.name)}</td><td>${esc(s.model)}</td><td>${esc(s.phase)}</td><td class="num">${fmt(s.repeat, 0)}</td><td class="num">${fmt(s.gmac)}</td><td style="white-space:normal">${esc(s.notes.join("; "))}</td></tr>`).join("")}
+    </tbody></table></div>`;
+  $("out").innerHTML = h;
+  bindTable();
+}
+function bindTable() {
+  document.querySelectorAll("#plan th.sort").forEach(th => th.addEventListener("click", () => {
+    const k = th.dataset.k; SORT = {key: k, dir: SORT.key === k ? -SORT.dir : -1};
+    $("plan").innerHTML = planTable(); bindTable(); }));
+  document.querySelectorAll(".hist-del").forEach(b => b.addEventListener("click", () => {
+    HIST.splice(+b.dataset.i, 1); saveHist(); render(); }));
+  const c = $("histclear"); if (c) c.addEventListener("click", () => { HIST = []; saveHist(); render(); });
+}
+function historyTable() {
+  if (!HIST.length) return `<div class="small">Runs appear here so you can compare designs.</div>`;
+  let h = `<div class="tablewrap"><table><thead><tr><th>#</th><th>Workload</th><th>Hardware</th><th>Changes</th><th>Prec.</th><th class="num">Batch</th>
+    <th class="num">Latency ms</th><th class="num">Rate Hz</th><th>Margin / TPS</th><th>DDR used</th><th>Matrix util.</th><th></th></tr></thead><tbody>`;
+  HIST.forEach((x, i) => h += `<tr><td>${i + 1}</td><td>${esc(x.wl)}</td><td>${esc(x.hw)}</td><td style="white-space:normal;max-width:260px">${esc(x.changes || "-")}</td>
+    <td>${esc(x.prec)}</td><td class="num">${x.batch}</td><td class="num">${fmt(x.total)}</td><td class="num">${fmt(1000 / x.total, 2)}</td>
+    <td>${esc(x.margin)}</td><td>${esc(x.ddr)}</td><td>${esc(x.util)}</td><td><button class="hist-del" data-i="${i}" title="Remove">✕</button></td></tr>`);
+  return h + `</tbody></table></div><div class="row" style="margin-top:8px;justify-content:flex-end"><button id="histclear" style="flex:0">Clear</button></div>`;
+}
+
+// ---------- run ----------
+async function run() {
+  let wl;
+  try { wl = JSON.parse($("wljson").value); } catch (e) { $("status").innerHTML = `<span class="error">Workload JSON: ${esc(e.message)}</span>`; return; }
+  const sweep = [["sk1", "sv1"], ["sk2", "sv2"]].map(([k, v]) => ({key: $(k).value,
+    values: $(v).value.split(",").map(s => s.trim()).filter(Boolean)})).filter(s => s.key && s.values.length);
+  const body = {hardware: HW, workload: wl, precision: $("prec").value, batch: +$("batch").value || 1,
+    samples: +$("samples").value, reopt: +$("reopt").value, sweep};
+  $("run").disabled = true; $("status").textContent = "Running…";
+  const t0 = performance.now();
+  try {
+    const resp = await fetch("/api/run", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || resp.statusText);
+    RES = data;
+    const edited = JSON.stringify(wl) !== JSON.stringify(WL0);
+    HIST.push({wl: $("wl").value + (edited ? " (edited)" : ""), hw: $("hw").value, changes: hwDiff().join(", "), prec: data.precision,
+      batch: data.batch, total: data.policies.best.total,
+      margin: kpiValue("Real-time margin") !== "-" ? kpiValue("Real-time margin").replace(/ (keeps up|too slow.*)$/, (m, a) => a.startsWith("keeps") ? " ✓" : " ✕")
+            : (kpiValue("Tokens per second") !== "-" ? kpiValue("Tokens per second") + " tok/s" : "-"),
+      ddr: kpiValue("Average DDR bandwidth used"), util: kpiValue("Matrix utilization")});
+    if (HIST.length > 30) HIST.shift();
+    saveHist(); render();
+    $("status").textContent = `Done in ${fmt((performance.now() - t0) / 1000, 1)} s.`;
+  } catch (e) {
+    $("status").innerHTML = `<span class="error">${esc(e.message)}</span>`;
+  } finally { $("run").disabled = false; }
+}
+
+// ---------- start ----------
+(async function init() {
+  try {
+    OPT = await (await fetch("/api/options")).json();
+  } catch (e) { $("status").innerHTML = `<span class="error">Cannot reach the npusim server. Start it with: python -m npusim.gui</span>`; return; }
+  const hws = Object.keys(OPT.hardware), wls = Object.keys(OPT.workloads);
+  $("hw").innerHTML = hws.map(n => `<option>${esc(n)}</option>`).join("");
+  $("wl").innerHTML = wls.map(n => `<option>${esc(n)}</option>`).join("");
+  if (hws.includes("quad_riscv_npu")) $("hw").value = "quad_riscv_npu";
+  if (wls.includes("pi0")) $("wl").value = "pi0";
+  selectHw($("hw").value); selectWl($("wl").value);
+  $("hw").addEventListener("change", () => selectHw($("hw").value));
+  $("wl").addEventListener("change", () => selectWl($("wl").value));
+  $("hwreset").addEventListener("click", () => selectHw($("hw").value));
+  $("wlreset").addEventListener("click", () => selectWl($("wl").value));
+  $("wljson").addEventListener("input", wlInfo);
+  $("run").addEventListener("click", run);
+  if (HIST.length) $("out").innerHTML = `<div class="empty">Press <b>Run</b>. Earlier runs are kept for comparison.</div>`;
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+{
+ "name": "Qwen3-8B: 512-token prompt, then 128 generated tokens",
+ "kpi": {
+  "type": "llm"
+ },
+ "notes": "From the published config.json. Decode approximated as 127 steps (the prefill emits the first token) at context 576.",
+ "models": {
+  "custom/qwen3-8b": {
+   "vocab_size": 151936,
+   "max_model_len": 40960,
+   "hidden_size": 4096,
+   "intermediate_size": 12288,
+   "num_ffi": 2,
+   "num_encoder_layers": 0,
+   "num_decoder_layers": 36,
+   "num_attention_heads": 32,
+   "num_key_value_heads": 8,
+   "head_dim": 128,
+   "hidden_act": "silu"
+  }
+ },
+ "stages": [
+  {
+   "name": "prefill",
+   "model": "custom/qwen3-8b",
+   "phase": "prefill",
+   "tokens": 512
+  },
+  {
+   "name": "decode",
+   "model": "custom/qwen3-8b",
+   "phase": "decode",
+   "context": 576,
+   "repeat": 127
+  }
+ ]
+}

@@ -1,0 +1,45 @@
+{
+  "name": "Example: 2 cores sharing one 256x256 array",
+  "notes": "Illustrative only, to show that the mapper is hardware-independent.",
+  "freq_ghz": 1.2,
+  "cores": 2,
+  "array": {
+    "rows": 256,
+    "cols": 256,
+    "per_core": false,
+    "macs_per_pe_per_cycle": {
+      "int8": 1,
+      "int4": 2
+    },
+    "min_rows_per_pass": 256
+  },
+  "vector": {
+    "bits": 256,
+    "overlaps_matrix": false
+  },
+  "l2": {
+    "kb": 1024,
+    "bytes_per_cycle": 512
+  },
+  "l3": {
+    "kb": 4096,
+    "bytes_per_cycle": 64
+  },
+  "ddr": {
+    "gb_per_s": 100,
+    "efficiency": 0.8,
+    "latency_ns": 120,
+    "capacity_gb": 32,
+    "broadcast_via_l3": false
+  },
+  "prefetch_overlap": 0.9,
+  "uncertain": {
+    "prefetch_overlap": [
+      0.6,
+      1.0
+    ]
+  },
+  "attention": {
+    "mechanism": "auto"
+  }
+}

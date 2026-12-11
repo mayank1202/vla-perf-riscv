@@ -1,0 +1,22 @@
+{
+ "name": "Llama 2 7B: 512-token prompt, then 128 generated tokens",
+ "kpi": {
+  "type": "llm"
+ },
+ "stages": [
+  {
+   "name": "prefill",
+   "model": "llama2_7b",
+   "phase": "prefill",
+   "tokens": 512
+  },
+  {
+   "name": "decode",
+   "model": "llama2_7b",
+   "phase": "decode",
+   "context": 576,
+   "repeat": 127
+  }
+ ],
+ "notes": "The prefill emits the first generated token; 127 decode steps produce the rest."
+}

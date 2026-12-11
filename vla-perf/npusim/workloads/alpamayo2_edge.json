@@ -1,0 +1,82 @@
+{
+ "name": "Alpamayo2-Edge-Robotics: 8 front frames (4:3), 8 waypoints, 10 flow steps",
+ "kpi": {
+  "type": "vla",
+  "actions_per_inference": 8,
+  "control_hz": 2,
+  "action_name": "waypoints"
+ },
+ "notes": "Vision tokens are 4x the visual tokens per frame (2x2 patch merge). Prompt = 1189 visual + 150 text tokens (text count assumed). The expert's joint attention over prompt + its own tokens is modeled as one cross-attention. control_hz: offroad waypoints are 0.5 s apart (2 Hz), per the model card.",
+ "models": {
+  "vla/alpamayo2-edge-vision": {
+   "vocab_size": 0,
+   "max_model_len": 8192,
+   "hidden_size": 1152,
+   "intermediate_size": 4304,
+   "num_ffi": 1,
+   "num_encoder_layers": 27,
+   "num_decoder_layers": 0,
+   "num_attention_heads": 16,
+   "num_key_value_heads": 16,
+   "hidden_act": "gelu"
+  },
+  "vla/alpamayo2-edge-vlm": {
+   "vocab_size": 0,
+   "max_model_len": 8192,
+   "hidden_size": 2048,
+   "intermediate_size": 9216,
+   "num_ffi": 1,
+   "num_encoder_layers": 0,
+   "num_decoder_layers": 28,
+   "num_attention_heads": 16,
+   "num_key_value_heads": 8,
+   "head_dim": 128,
+   "hidden_act": "gelu"
+  },
+  "vla/alpamayo2-edge-expert": {
+   "vocab_size": 0,
+   "max_model_len": 8192,
+   "hidden_size": 512,
+   "intermediate_size": 3840,
+   "num_ffi": 1,
+   "num_encoder_layers": 0,
+   "num_decoder_layers": 28,
+   "num_attention_heads": 16,
+   "num_key_value_heads": 8,
+   "head_dim": 128,
+   "hidden_act": "gelu"
+  }
+ },
+ "stages": [
+  {
+   "name": "vision",
+   "model": "vla/alpamayo2-edge-vision",
+   "phase": "prefill",
+   "tokens": [
+    280,
+    352,
+    352,
+    468,
+    616,
+    816,
+    936,
+    936
+   ]
+  },
+  {
+   "name": "vlm",
+   "model": "vla/alpamayo2-edge-vlm",
+   "phase": "prefill",
+   "tokens": 1339
+  },
+  {
+   "name": "action",
+   "model": "vla/alpamayo2-edge-expert",
+   "phase": "parallel_decode",
+   "context": 1347,
+   "tokens": 8,
+   "self_attention": false,
+   "repeat": 10
+  }
+ ]
+}

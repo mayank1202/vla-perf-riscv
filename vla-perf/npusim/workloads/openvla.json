@@ -1,0 +1,36 @@
+{
+ "name": "OpenVLA 7B: one 224 px camera, 7 action tokens (1 from prefill, 6 decoded)",
+ "kpi": {
+  "type": "vla",
+  "actions_per_inference": 1,
+  "control_hz": 5
+ },
+ "notes": "Uses the vla-perf repo's component configs: DINOv2-L/14 and SigLIP-SO400M/14 (256 patches each), Llama 2 7B with a 256-entry output layer (only the action bins). Prompt = 256 visual + 24 text tokens (text count assumed). The prefill's last-token classifier emits the first action token; 6 decode passes produce the rest, costed at their average context. Not modeled: the vision-to-language projector. control_hz assumed: 5 Hz; one 7-DoF action (7 tokens) per inference.",
+ "stages": [
+  {
+   "name": "vision",
+   "model": "dinov2-large-patch14-vision",
+   "phase": "prefill",
+   "tokens": 256
+  },
+  {
+   "name": "vision",
+   "model": "siglip2-so400m-patch14-384-vision",
+   "phase": "prefill",
+   "tokens": 256
+  },
+  {
+   "name": "llm",
+   "model": "openvla-7b-llm",
+   "phase": "prefill",
+   "tokens": 280
+  },
+  {
+   "name": "decode",
+   "model": "openvla-7b-llm",
+   "phase": "decode",
+   "context": 283,
+   "repeat": 6
+  }
+ ]
+}

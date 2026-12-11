@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenVLA on the NPU</title>
+<meta name="claude:search" content="An animated, step-by-step explainer of how one OpenVLA 7B inference runs on a simulated quad-core RISC-V NPU with 64x64 outer-product matrix arrays. It follows tensor shapes, core splits and data movement from camera patches through two vision encoders, LLM prefill and seven decode steps, with a scrubbable timeline, a machine diagram, an outer-product animation, an attention pipeline chart and a full operator table. Dark plum page in the style of a technical graphics desk.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an engineering explainer for one person studying their own simulator
+   IDEA a chip bring-up logbook: one inference traced cycle by cycle through the machine
+   PICTURE the inference timeline at true scale with a scrubbable playhead; then the machine with live data flows
+   COLOUR plum-black ground, white ink, rose accent; five validated limit colours (compute, vector, L2, L3, DDR)
+   TYPE Inter Tight 300 for titles and big figures + Inter for text
+   LAYOUT laptop: title and figures over a full-width timeline, then text beside figure per step; phone: stacked */
+:root{color-scheme:dark;--bg:#1a0f1f;--panel:#24162b;--panel2:#2d1d35;--line:rgba(255,255,255,.13);--ink:#f7f0fa;--mute:#c4b3cf;--rose:#ff8fa3;--dusk:#8f7aa8;--c-compute:#338ced;--c-vector:#e76624;--c-L2:#00a888;--c-L3:#d28e05;--c-DDR:#e24d8b}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,system-ui,sans-serif;letter-spacing:-.02em;line-height:1.08;text-wrap:balance;margin:0}
+h1{font-weight:300;font-size:clamp(32px,4.6vw,52px)}
+h2{font-weight:600;font-size:clamp(24px,2.6vw,32px)}
+h3{font-weight:600;font-size:18px}
+p{margin:.6em 0;max-width:68ch}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.mute{color:var(--mute)}
+.scroll{overflow-x:auto}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.k{color:var(--rose)}
+button{font:600 15px Inter,sans-serif;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 16px;cursor:pointer}
+button:hover{border-color:var(--dusk)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+button[aria-pressed=true]{background:var(--rose);color:#1a0f1f;border-color:var(--rose)}
+svg text{font-family:Inter,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero h1{max-width:27ch}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5em,1fr));gap:12px 28px;margin:22px 0 26px}
+.fig-n{font:300 clamp(30px,3.6vw,44px)/1 "Inter Tight",sans-serif;letter-spacing:-.02em;white-space:nowrap}
+.fig-l{color:var(--mute);font-size:14px;margin-top:6px}
+.tl{position:relative;padding-top:30px}
+.tl-groups{position:relative;height:22px;margin-bottom:22px;font-size:14px;color:var(--mute)}
+@media(max-width:600px){.tl-groups span:first-child{display:none}}
+.tl-groups span{position:absolute;top:0;white-space:nowrap;border-left:1px solid var(--line);padding-left:6px}
+.tl-row{position:relative;display:flex;gap:2px;height:64px}
+.seg{display:flex;height:100%;cursor:pointer;border-radius:3px;overflow:hidden}
+.seg span{height:100%}
+.seg:hover{outline:2px solid var(--ink);outline-offset:1px}
+.mark{position:absolute;top:-8px;bottom:-8px;border-left:2px dashed var(--rose);pointer-events:none}
+.mark b{position:absolute;bottom:100%;left:4px;font-weight:600;font-size:12px;color:var(--rose);white-space:nowrap}
+.mark.r b{left:auto;right:4px}
+.ph{position:absolute;top:-10px;bottom:-10px;width:2px;background:var(--ink);pointer-events:none;box-shadow:0 0 0 2px var(--bg)}
+.ax{position:relative;height:24px;font-size:13px;color:var(--mute)}
+.ax span{position:absolute;top:4px;transform:translateX(-50%);white-space:nowrap}
+@media(max-width:600px){.ax span.o{display:none}}
+.ctl{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:14px}
+.ctl input[type=range]{flex:1 1 240px;accent-color:var(--rose);height:44px}
+.read{font-size:15px;min-height:3.2em;margin-top:6px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--mute);margin-top:10px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+</style>
+<section class="band hero"><div class="wrap">
+  <h1>OpenVLA takes 1.44 s per action on the quad NPU, and 82% of it is waiting on DDR</h1>
+  <p class="mute">One camera frame in, one 7-DoF action out: two vision encoders, a 280-token Llama 2 7B prefill, then seven decode steps that each re-read 6.5 GB of INT8 weights at 40 GB/s. All numbers come from npusim's current plan for <code>quad_riscv_npu</code> at batch 1.</p>
+  <div class="figs">
+    <div><div class="fig-n">1,436 ms</div><div class="fig-l">observation to action</div></div>
+    <div><div class="fig-n">0.70 Hz</div><div class="fig-l">vs 5 Hz control (200 ms): 7.2× too slow</div></div>
+    <div><div class="fig-n">53 GB</div><div class="fig-l">DDR read per action, 92% of 40 GB/s</div></div>
+    <div><div class="fig-n">8.8%</div><div class="fig-l">of peak matrix MACs used</div></div>
+  </div>
+  <div class="tl" id="tl">
+    <div class="tl-groups" id="tlg"></div>
+    <div class="tl-row" id="tlr"></div>
+    <div class="ax" id="tla"></div>
+  </div>
+  <div class="legend" id="leg"></div>
+  <div class="ctl">
+    <button id="play" aria-pressed="false">Play</button>
+    <input type="range" id="scrub" min="0" max="1436" step="0.5" value="520" aria-label="Time in the inference, ms">
+  </div>
+  <div class="read" id="read" aria-live="polite"></div>
+</div></section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,44px);align-items:start}
+.two.flip{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+@media(max-width:860px){.two,.two.flip{grid-template-columns:minmax(0,1fr)}}
+.alt{background:#20132a}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.modes{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.cap{margin:0;padding-left:1.2em}
+.cap li{margin:.35em 0}
+.f{fill:none;stroke:var(--dusk);stroke-width:2;opacity:.25}
+.f.on{opacity:1;stroke:var(--rose);stroke-width:3;stroke-dasharray:7 9;animation:dash 1s linear infinite}
+.f.on.ddr{stroke:var(--c-DDR)}
+@keyframes dash{to{stroke-dashoffset:-16}}
+.box{fill:var(--panel2);stroke:var(--line)}
+.cell{fill:#3a2a44}
+.cell.on{fill:var(--c-compute)}
+.lim{display:inline-block;padding:1px 8px;border-radius:99px;font-size:13px;font-weight:600;color:#fff;white-space:nowrap}
+</style>
+<section class="band alt" id="machine"><div class="wrap two">
+  <div>
+    <h2>The machine: four cores share one L3 and one DDR link</h2>
+    <p>Each core has a 64×64 INT8 MAC array with four accumulators per MAC, so it holds a 128×128 int32 output block. Every step it takes one 128-value column of A and one 128-value row of B from L2 (4 cycles at 64 B/cycle) and does the 128×128 outer product in 4 cycles. A 512-bit vector unit does norms, softmax and activations.</p>
+    <div class="modes" role="group" aria-label="Data flow">
+      <button data-m="pre" aria-pressed="true">Prefill matmul</button>
+      <button data-m="att" aria-pressed="false">Prefill attention</button>
+      <button data-m="dec" aria-pressed="false">Decode matmul</button>
+    </div>
+    <ol class="cap" id="mcap"></ol>
+  </div>
+  <figure style="margin:0">
+    <div class="scroll panel"><svg id="msvg" viewBox="0 0 760 420" role="img" aria-label="DDR feeds a shared L3 and four cores; each core has L2, a 64 by 64 array and a vector unit" style="width:100%;min-width:640px;display:block"></svg></div>
+    <figcaption class="mute" style="font-size:14px;margin-top:8px">Animated lines are the paths in use for the selected operator. Lit array rows are rows doing useful work.</figcaption>
+  </figure>
+</div></section>
+
+<style>
+.step{border-top:1px solid var(--line)}
+.sno{font:300 18px "Inter Tight",sans-serif;color:var(--rose);margin-bottom:6px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600}
+td.r,th.r{text-align:right}
+.dims{font-variant-numeric:tabular-nums}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:2px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mute);text-align:left}}
+.rows{display:grid;gap:8px}
+.br{display:grid;grid-template-columns:9.5em minmax(0,1fr) 5em;gap:10px;align-items:center;font-size:14px}
+.br .bar{height:18px;border-radius:3px}
+.br .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.meter{height:22px;border-radius:4px;background:var(--panel2);position:relative;overflow:visible}
+.meter i{position:absolute;inset:0 auto 0 0;border-radius:4px}
+.meter .cap512{position:absolute;top:-6px;bottom:-6px;border-left:2px solid var(--ink)}
+</style>
+
+<section class="band step" id="s1"><div class="wrap two">
+  <div>
+    <div class="sno">Step 1 of 7</div>
+    <h2>A 224 px frame becomes 256 patch tokens, twice</h2>
+    <p>The frame is cut into a 16×16 grid of 14×14-pixel patches: <span class="num">256</span> tokens. Both encoders see the same 256 patches. DINOv2-L/14 (24 layers, width 1024) and SigLIP-SO400M/14 (27 layers, width 1152) run one after the other on all four cores.</p>
+    <p>OpenVLA joins the two features per patch (1024 + 1152 = 2176 channels) and projects them to 4096 for the LLM. The prompt is those 256 visual tokens plus 24 text tokens: <span class="num">280 × 4096</span>, 1.1 MB in INT8.</p>
+    <p class="mute">Not modeled by npusim: the patch embedding and the vision-to-language projector, both small next to the rest. The 24-token text prompt is an assumption.</p>
+  </div>
+  <figure style="margin:0"><div class="scroll panel"><svg viewBox="0 0 700 300" role="img" aria-label="Frame split into 256 patches, two encoders, 280-token LLM prompt" style="width:100%;min-width:560px;display:block" id="f1"></svg></div></figure>
+</div></section>
+
+<section class="band step alt" id="s2"><div class="wrap two flip">
+  <figure style="margin:0">
+    <div class="scroll panel"><svg viewBox="0 0 700 330" role="img" aria-label="Vision QKV weights split by columns across four cores; attention rows split across four cores" style="width:100%;min-width:560px;display:block" id="f2"></svg></div>
+    <div class="scroll" style="margin-top:14px"><table class="stack" id="t2"></table></div>
+  </figure>
+  <div>
+    <div class="sno">Step 2 of 7</div>
+    <h2>Vision layers: activations never leave L3, only weights come from DDR</h2>
+    <p>A vision layer's input is <span class="num">256 × 1024</span> (DINOv2) or <span class="num">256 × 1152</span> (SigLIP), 256 to 288 KB. It stays in the 8 MB L3 from layer to layer. What comes from DDR is each layer's weights, 12.6 MB (DINOv2) and 15.2 MB (SigLIP).</p>
+    <p>For DINOv2's QKV the cores split <b>columns</b>: each core owns 768 of the 3072 outputs and its 1024×768 weight slice. It keeps a 1024×256 slab of that slice in L2 and streams 32-token tiles of the shared input past it.</p>
+    <p>Attention splits <b>query rows</b>: each core takes 64 of the 256 tokens for all 16 heads. Each 32-row block computes its full 256-key score row in L2 (regular attention, no flash needed). The softmax on the vector unit is the limit there, as it is for GELU after the up projection.</p>
+    <p class="k">Vision total: <span class="num">32.4 ms</span> (DINOv2 14.2, SigLIP 18.1). 29% limited by DDR, 59% by the vector unit, 12% by L3.</p>
+  </div>
+</div></section>
+
+<section class="band step" id="s3"><div class="wrap two">
+  <div>
+    <div class="sno">Step 3 of 7</div>
+    <h2>One Llama 2 layer is four weight matrices: 202 MB of INT8</h2>
+    <p>Llama 2 7B has 32 such layers. Each has 32 attention heads of width 128 (no grouped KV) and a gated MLP 11008 wide. The weights of one layer are 202.4 MB; all 32 are 6.48 GB, far more than the 8 MB L3. So every full pass over the model reads 6.5 GB from DDR, and the only question is how much compute that reading is shared with.</p>
+    <p>In prefill all 280 tokens go through together. One weight byte serves 280 tokens, and the array and L3 are the limits. In decode one token goes through. One weight byte serves one token, and DDR is the limit by a wide margin.</p>
+    <div class="rows" id="r3" style="margin-top:16px"></div>
+  </div>
+  <figure style="margin:0"><div class="scroll panel"><svg viewBox="0 0 560 550" role="img" aria-label="Llama 2 decoder layer with tensor shapes and weight sizes" style="width:100%;min-width:480px;display:block" id="f3"></svg></div></figure>
+</div></section>
+
+<style>
+.op-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));gap:10px;margin-top:12px}
+.op-stats div{background:var(--panel2);border-radius:8px;padding:8px 10px}
+.op-stats b{display:block;font:300 24px/1.1 "Inter Tight",sans-serif;white-space:nowrap}
+.op-stats span{font-size:13px;color:var(--mute)}
+</style>
+<section class="band step alt" id="s4"><div class="wrap two flip">
+  <figure style="margin:0">
+    <div class="scroll panel"><svg viewBox="0 0 600 380" role="img" aria-label="Outer product on the 64 by 64 array: one column of A and one row of B update four 64 by 64 accumulator quadrants, one per cycle; only 70 of 128 rows are real tokens" style="width:100%;min-width:520px;display:block" id="f4"></svg></div>
+    <div class="op-stats" id="op4"></div>
+  </figure>
+  <div>
+    <div class="sno">Step 4 of 7</div>
+    <h2>Prefill QKV: each core takes 70 tokens, and the array runs 55% full</h2>
+    <p>QKV is <span class="num">280×4096 · 4096×12288</span>: 14.1 G MACs and 50.3 MB of weights. The plan splits <b>tokens</b> 4 ways. Each core keeps its <span class="num">70 × 4096</span> slice of the input (280 KB) in L2 for the whole operator. The weights stream once from DDR into L3 in 4096×64 tiles, and all four cores read each tile from L3 (39 MB of L3 reads per core).</p>
+    <p>The array computes 128×128 output blocks. Each block takes 4096 steps of 4 cycles, then 256 cycles to read the int8 results out. But a core only has 70 tokens, so 58 of the 128 accumulator rows hold padding. In the lower two quadrants only 6 of 64 rows are real.</p>
+    <p>Ideal compute would be <span class="num">0.86 M</span> cycles per core; the plan needs <span class="num">1.59 M</span>. DDR alone would take 1.26 ms, so the operator is limited by the array at <span class="num">1.71 ms</span>.</p>
+    <p class="mute">Why not split columns and use all 280 rows? Then every core needs the whole 1.1 MB input, which doesn't fit its 512 KB L2, and re-reading it from L3 at 32 B/cycle costs more than the padding does.</p>
+    <div class="ctl"><button id="p4" aria-pressed="true">Pause</button></div>
+  </div>
+</div></section>
+
+<section class="band step" id="s5"><div class="wrap two">
+  <div>
+    <div class="sno">Step 5 of 7</div>
+    <h2>Prefill attention: the array waits on softmax 40% of the time</h2>
+    <p>32 heads, each <span class="num">280 × 280</span> causal scores of width 128. Each core takes 70 query rows for all 32 heads: 3 blocks of up to 32 rows per head, 96 blocks per core. K and V for all 280 tokens (2.3 MB) sit in L3; nothing comes from DDR.</p>
+    <p>Per block: Q·Kᵀ on the array writes INT8 scores in base-2 units, 32 × 280 = 8.8 KB in L2. The vector unit computes 2<sup>x</sup> by shift and table and the row sums. P·V on the array then gives the output rows. Ping-pong buffers let the array start the next block's Q·Kᵀ while the vector unit works.</p>
+    <p>Per core the array needs <span class="num">100 k</span> cycles and the vector unit <span class="num">168 k</span>, so softmax sets the pace: <span class="num">0.17 ms</span> per layer.</p>
+  </div>
+  <figure style="margin:0">
+    <div class="scroll panel"><svg viewBox="0 0 640 300" role="img" aria-label="Pipeline: array lane with Q times K transposed and P times V blocks, vector lane with softmax blocks back to back" style="width:100%;min-width:540px;display:block" id="f5"></svg></div>
+  </figure>
+</div></section>
+
+<section class="band step alt" id="s6"><div class="wrap two flip">
+  <figure style="margin:0" class="panel">
+    <h3 style="margin-bottom:12px">Input slice each core would keep in L2 under a token split</h3>
+    <div class="rows" id="m6"></div>
+    <h3 style="margin:22px 0 10px">Prefill MLP per layer, per core</h3>
+    <div class="scroll"><table class="stack" id="t6"></table></div>
+  </figure>
+  <div>
+    <div class="sno">Step 6 of 7</div>
+    <h2>Prefill MLP: down switches to a column split and hits the L3 limit</h2>
+    <p>up+gate is <span class="num">280×4096 · 4096×22016</span> (90.2 MB). It uses the same token split as QKV: each core 70 tokens, input slice in L2, weights broadcast through L3. Its vector work, SiLU(gate)·up, is <span class="num">609 k</span> cycles per core and hides under the array's <span class="num">2.84 M</span>. Result: 280 × 11008.</p>
+    <p>down is <span class="num">280×11008 · 11008×4096</span> (45.1 MB). Its K is 11008, so a 70-token input slice would be 753 KB, more than L2. The cores split <b>columns</b> instead: each owns 1024 outputs. Every core streams the whole 3.1 MB input from L3 alongside its quarter of the weights: 47.5 MB of L3 reads per core at 32 B/cycle, <span class="num">1.48 M</span> cycles. L3 is the limit: <span class="num">1.60 ms</span>.</p>
+    <p class="k">One prefill layer: 7.41 ms. All 32: <span class="num">237.0 ms</span>, 72% limited by the array, 22% by L3.</p>
+  </div>
+</div></section>
+
+<style>
+.strm{display:flex;gap:2px;height:46px;margin:10px 0 4px}
+.strm div{position:relative;border-radius:3px;background:var(--c-DDR);overflow:hidden}
+.strm div::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);transform:translateX(-100%);animation:flow 2.4s linear infinite}
+@keyframes flow{to{transform:translateX(100%)}}
+.strm-l{display:flex;gap:2px;font-size:13px;color:var(--mute)}
+.strm-l span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rowgrid{display:grid;grid-template-columns:repeat(32,1fr);gap:1px;margin-top:10px}
+.rowgrid i{height:6px;background:#3a2a44}
+.rowgrid i.on{background:var(--c-compute)}
+</style>
+<section class="band step" id="s7"><div class="wrap two">
+  <div>
+    <div class="sno">Step 7 of 7</div>
+    <h2>Decode: one token per pass, so every pass is a 6.5 GB read</h2>
+    <p>Each action token needs a full pass over the model with a single row: <span class="num">1 × 4096</span> in, 256 action-bin logits out. Every matmul becomes a matrix-vector product. The cores split <b>columns</b>: for QKV each core streams its 4096×3072 quarter (12.6 MB) straight from DDR into L2 with prefetch. Nothing is reused, so L3 is bypassed.</p>
+    <p>The array uses one of its 128 accumulator rows. QKV needs <span class="num">197 k</span> cycles of compute per core but <span class="num">1.26 M</span> cycles of DDR time. Attention reads the K/V cache, 283 tokens × 32 heads × 128 × 2 = 2.3 MB per layer, split 8 heads per core.</p>
+    <p>One layer reads 204.7 MB and takes 5.21 ms; 32 layers plus the classifier make <span class="num">166.7 ms</span> per action token. OpenVLA emits a 7-DoF action as 7 tokens, so decode runs 7 times: <span class="num">1,166.6 ms</span>, all of it at DDR speed.</p>
+  </div>
+  <figure style="margin:0" class="panel">
+    <h3>DDR bytes for one decode layer, per op</h3>
+    <div class="strm" id="strm"></div>
+    <div class="strm-l" id="strml"></div>
+    <h3 style="margin-top:22px">Accumulator rows doing work in decode: 1 of 128</h3>
+    <div class="rowgrid" id="rg" aria-label="One lit cell of 128"></div>
+    <h3 style="margin-top:22px">Decode layer time by op</h3>
+    <div class="rows" id="r7" style="margin-top:8px"></div>
+  </figure>
+</div></section>
+
+<style>
+.sum .br{grid-template-columns:7.5em minmax(0,1fr) 5.5em}
+.stk{display:flex;gap:2px;height:30px}
+.stk span{height:100%;border-radius:2px}
+.lev{display:grid;grid-template-columns:repeat(auto-fit,minmax(16em,1fr));gap:14px;margin-top:16px}
+.lev div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.lev b{display:block;font:300 28px/1.1 "Inter Tight",sans-serif;margin-bottom:6px}
+</style>
+<section class="band alt sum" id="sum"><div class="wrap">
+  <h2>Where the 1,436 ms go</h2>
+  <p class="mute">Each operator is charged to the resource that sets its time. Decode is DDR from end to end; prefill is the array and L3; vision is mostly the vector unit.</p>
+  <div class="rows" id="sumr" style="margin-top:18px"></div>
+  <div class="legend" id="leg2"></div>
+  <h3 style="margin-top:34px">What would move it</h3>
+  <div class="lev">
+    <div><b>about 436 ms</b>Decode all 7 action tokens in one pass, as OpenVLA-OFT's parallel decoding does. One pass with 7 rows still reads the weights once, so about 167 ms instead of 1,167. Estimate from this plan, not simulated.</div>
+    <div><b>−167 ms</b>The workload runs 7 decode passes, but the prefill's last-token classifier already produces the first action token, so 6 passes would do. A workload definition issue, left as is under the code freeze.</div>
+    <div><b>≥ 399 ms floor</b>Even with one decode pass: prefill is 237 ms of compute and one pass over 6.5 GB at 40 GB/s is 162 ms. 5 Hz (200 ms) is out of reach for an INT8 7B model at this DDR bandwidth.</div>
+  </div>
+  <h3 style="margin-top:34px">Every operator in the plan</h3>
+  <p class="mute" style="font-size:14px">Cores = groups × rows × columns (attention: KV heads × rows × keys). Tile = L2 tile m×n×k and loop order; attention shows rows per block. Times are per occurrence; ×n is occurrences per pass.</p>
+  <div class="scroll"><table class="stack" id="tall"></table></div>
+</div></section>
+
+<script>
+{
+const LIM=["compute","vector","L2","L3","DDR"];
+const COL=Object.fromEntries(LIM.map(l=>[l,`var(--c-${l})`]));
+const NAME={compute:"array",vector:"vector",L2:"L2",L3:"L3",DDR:"DDR"};
+const OPS=[["dino","QKV","256×1024 · 1024×3072","1×1×4","32×256×1024 b_res",0.085,24,"DDR",3.15,336,4096],["dino","attention","16 heads, 256×256, d=64","1×4×1","32 rows, regular pp",0.0793,24,"vector",0,52,1024],["dino","Out Proj","256×1024 · 1024×1024","1×1×4","32×256×1024 b_res",0.0291,24,"DDR",1.05,336,1536],["dino","up + GELU","256×1024 · 1024×4096","1×1×4","32×64×64 b_res",0.2188,24,"vector",4.19,72,5376],["dino","down","256×4096 · 4096×1024","1×1×4","128×128×64 stream",0.116,24,"DDR",4.19,64,5376],["dino","norms","2 × 256×1024","4 cores","—",0.0651,24,"vector",0,0,0],["sig","QKV","256×1152 · 1152×3456","1×2×2","128×64×64 a_res",0.1074,27,"DDR",3.98,168,5040],["sig","attention","16 heads, 256×256, d=72","1×4×1","32 rows, regular pp",0.0819,27,"vector",0,57,1152],["sig","Out Proj","256×1152 · 1152×1152","1×2×2","128×64×64 a_res",0.0366,27,"DDR",1.33,168,1872],["sig","up + GELU","256×1152 · 1152×4304","1×4×1","32×128×64 b_res",0.2313,27,"vector",4.96,156,6206],["sig","down","256×4304 · 4304×1152","1×2×2","128×128×64 stream",0.1407,27,"L3",4.96,64,6206],["sig","norms","2 × 256×1152","4 cores","—",0.0732,27,"vector",0,0,0],["pre","embeddings","280 × 4096 lookup","4 cores","—",0.0288,1,"DDR",1.15,0,0],["pre","QKV","280×4096 · 4096×12288","1×4×1","70×64×64 a_res",1.7134,32,"compute",50.33,297,4480],["pre","attention","32 heads, 280×280, d=128, causal","1×4×1","32 rows, regular pp",0.1692,32,"vector",0,90,4480],["pre","Out Proj","280×4096 · 4096×4096","1×4×1","70×64×64 a_res",0.572,32,"compute",16.78,297,2240],["pre","up+gate","280×4096 · 4096×22016","1×4×1","70×64×64 a_res",3.0688,32,"compute",90.18,297,4130],["pre","down","280×11008 · 11008×4096","1×1×4","128×128×64 stream",1.5979,32,"L3",45.09,64,5506],["pre","norms","2 × 280×4096","4 cores","—",0.2846,32,"vector",0,0,0],["pre","classifier","1×4096 · 4096×256","1×1×4","1×64×64 stream",0.0278,1,"DDR",1.05,8,1028],["dec","QKV","1×4096 · 4096×12288","1×1×4","1×64×64 stream",1.2793,32,"DDR",50.33,8,16],["dec","attention, cache","32 heads, 1×283, d=128","4×1×1","1 row, regular pp",0.0601,32,"DDR",2.32,34,2272],["dec","attention, new token","32 heads, 1×1, d=128","4×1×1","1 row, regular pp",0.0022,32,"compute",0,35,16],["dec","Out Proj","1×4096 · 4096×4096","1×1×4","1×64×64 stream",0.4272,32,"DDR",16.78,8,8],["dec","up+gate","1×4096 · 4096×22016","1×1×4","1×64×64 stream",2.2911,32,"DDR",90.18,8,15],["dec","down","1×11008 · 11008×4096","1×1×4","1×64×64 stream",1.1461,32,"DDR",45.09,8,15],["dec","norms","2 × 1×4096","4 cores","—",0.001,32,"vector",0,0,0],["dec","classifier","1×4096 · 4096×256","1×1×4","1×64×64 stream",0.0278,1,"DDR",1.05,8,1028]];
+const PH={dino:"DINOv2",sig:"SigLIP",pre:"LLM prefill",dec:"Decode"};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt=(x,d=1)=>x.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
+const pill=l=>`<span class="lim" style="background:${COL[l]}">${NAME[l]}</span>`;
+const ops=p=>OPS.filter(o=>o[0]===p);
+
+/* ---------- timeline sequence ---------- */
+const seq=[];let T=0;
+const add=(phase,step,layer,o)=>{seq.push({t0:T,t1:T+o[5],phase,step,layer,op:o[1],lim:o[7],ddr:o[8]});T+=o[5]};
+for(const p of ["dino","sig"]){const L=ops(p)[0][6];for(let l=1;l<=L;l++)for(const o of ops(p))add(p,0,l,o)}
+const pre=ops("pre");add("pre",0,0,pre[0]);for(let l=1;l<=32;l++)for(const o of pre.filter(o=>o[6]===32))add("pre",0,l,o);add("pre",0,0,pre.at(-1));
+const dec=ops("dec");for(let s=1;s<=7;s++){for(let l=1;l<=32;l++)for(const o of dec.filter(o=>o[6]===32))add("dec",s,l,o);add("dec",s,0,dec.at(-1))}
+const TOT=T;
+const share=(a,b)=>{const m=Object.fromEntries(LIM.map(l=>[l,0]));for(const s of seq)if(s.t1>a&&s.t0<b)m[s.lim]+=Math.min(s.t1,b)-Math.max(s.t0,a);return m};
+const bounds=[];{let a=0;for(const p of ["dino","sig","pre"]){const b=seq.filter(s=>s.phase===p).at(-1).t1;bounds.push([a,b,PH[p],{dino:"s2",sig:"s2",pre:"s4"}[p]]);a=b}for(let s=1;s<=7;s++){const b=seq.filter(x=>x.phase==="dec"&&x.step===s).at(-1).t1;bounds.push([a,b,`Decode ${s}`,"s7"]);a=b}}
+$("tlr").innerHTML=bounds.map(([a,b,n,go])=>{const m=share(a,b),w=b-a;return `<a class="seg" href="#${go}" title="${esc(n)}: ${fmt(w)} ms" style="flex:${w} 1 0">${LIM.filter(l=>m[l]>0).map(l=>`<span style="flex:${m[l]} 1 0;background:${COL[l]}"></span>`).join("")}</a>`}).join("")+`<div class="mark" style="left:${200/TOT*100}%"><b>200 ms</b></div><div class="mark" style="left:${(bounds[3][1])/TOT*100}%"><b>${fmt(bounds[3][1],0)} ms</b></div><div class="ph" id="ph"></div>`;
+const gl=[[0,"Vision 32 + prefill 237 ms"],[bounds[2][1],"Decode: 7 passes × 167 ms"]];
+$("tlg").innerHTML=gl.map(([t,n],i)=>`<span style="left:${t/TOT*100}%">${n}</span>`).join("");
+$("tla").innerHTML=[0,250,500,750,1000,1250].map(t=>`<span class="${t%500?"o":""}" style="left:${t/TOT*100}%">${t}</span>`).join("")+`<span style="left:100%;transform:translateX(-100%)">${fmt(TOT,0)} ms</span>`;
+const legend=LIM.map(l=>`<span><i style="background:${COL[l]}"></i>limited by ${NAME[l]}</span>`).join("");
+$("leg").innerHTML=legend+`<span><i style="background:none;border-left:2px dashed var(--rose);width:2px"></i>200 ms: 5 Hz control deadline · 436 ms: first action token</span>`;$("leg2").innerHTML=legend;
+const scrub=$("scrub");scrub.max=TOT.toFixed(1);
+const at=t=>{let lo=0,hi=seq.length-1;while(lo<hi){const m=(lo+hi)>>1;if(seq[m].t1<=t)lo=m+1;else hi=m}return seq[lo]};
+const show=t=>{const s=at(t);$("ph").style.left=`${t/TOT*100}%`;
+  const where=s.phase==="dec"?`Decode pass ${s.step} of 7`:PH[s.phase];
+  const layer=s.layer?`, layer ${s.layer} of ${s.phase==="dino"?24:s.phase==="sig"?27:32}`:"";
+  $("read").innerHTML=`<b class="num">t = ${fmt(t,1)} ms</b> · ${esc(where)}${layer} · <b>${esc(s.op)}</b> ${pill(s.lim)}${s.ddr?` <span class="mute">· ${fmt(s.ddr,1)} MB from DDR</span>`:""}`};
+show(+scrub.value);scrub.addEventListener("input",()=>show(+scrub.value));
+let playing=false,last=0;const pb=$("play");
+const tick=ts=>{if(!playing)return;const dt=last?ts-last:0;last=ts;let v=+scrub.value+dt*TOT/14000;if(v>TOT)v=0;scrub.value=v;show(v);requestAnimationFrame(tick)};
+pb.addEventListener("click",()=>{playing=!playing;pb.textContent=playing?"Pause":"Play";pb.setAttribute("aria-pressed",playing);last=0;if(playing)requestAnimationFrame(tick)});
+
+/* ---------- machine diagram ---------- */
+const ms=$("msvg");const cx=i=>20+i*183;
+let g=`<defs><pattern id="hp" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,255,255,.12)" stroke-width="2"/></pattern></defs>`;
+g+=`<rect class="box" x="20" y="14" width="720" height="46" rx="8"/><text x="380" y="43" text-anchor="middle" font-size="14" font-weight="600">DDR · 40 GB/s achievable · about 10 B/cycle per core</text>`;
+g+=`<rect class="box" x="240" y="100" width="140" height="52" rx="8"/><text x="310" y="122" text-anchor="middle" font-size="13" font-weight="600">L3 · 8 MB shared</text><text x="310" y="140" text-anchor="middle" font-size="12">32 B/cycle per core</text>`;
+g+=`<path class="f l3" data-m="pre" d="M310,60 V100"/>`;
+for(let i=0;i<4;i++){const x=cx(i),y=190,c=x+100;
+  g+=`<path class="f l3" data-m="pre att" d="M310,152 V170 H${c} V200"/><path class="f ddr" data-m="dec" d="M${x+18},60 V200"/>`;
+  g+=`<rect class="box" x="${x}" y="${y}" width="170" height="214" rx="10"/>`;
+  g+=`<rect x="${x+10}" y="${y+10}" width="150" height="38" rx="6" fill="#3a2a44"/><text x="${x+85}" y="${y+34}" text-anchor="middle" font-size="12">L2 512 KB · 64 B/c</text>`;
+  for(let r=0;r<8;r++)for(let k=0;k<8;k++)g+=`<rect class="cell" data-r="${r}" x="${x+10+k*12}" y="${y+62+r*12}" width="11" height="11"/>`;
+  g+=`<rect x="${x+116}" y="${y+62}" width="44" height="96" rx="6" fill="#3a2a44"/><text x="${x+138}" y="${y+106}" text-anchor="middle" font-size="12">vec</text><text x="${x+138}" y="${y+122}" text-anchor="middle" font-size="11">512b</text>`;
+  g+=`<path class="f" data-m="pre att dec" d="M${x+58},${y+48} V${y+62}"/><path class="f" data-m="pre att dec" d="M${x+106},${y+110} H${x+116}"/><path class="f" data-m="pre att dec" d="M${x+138},${y+62} V${y+48}"/>`;
+  g+=`<text x="${x+58}" y="${y+178}" text-anchor="middle" font-size="12">64×64 MACs, 4 acc</text><text x="${x+85}" y="${y+200}" text-anchor="middle" font-size="13" font-weight="600">core ${i}</text>`}
+ms.innerHTML=g;
+const MODES={
+ pre:{rows:4.4,cap:["Weights, 50.3 MB per layer for QKV, come from DDR once, in 4096×64 tiles, into L3.","All four cores read the same tile from L3: 39 MB of L3 reads per core.","Each core's 70 tokens × 4096 inputs (280 KB) stay in its L2 for the whole operator.","The array builds 128×128 output blocks over 4096 steps; 70 of 128 rows are real tokens (lit).","Finished blocks drain as INT8 through the vector unit to L2. Limited by the array: 1.71 ms."]},
+ att:{rows:2,cap:["No DDR traffic: Q, K and V of all 280 tokens (2.3 MB) are already in L3.","Each core takes 70 query rows for all 32 heads and streams K and V from L3 into L2.","Array: Q·Kᵀ for a 32-row block (lit), INT8 scores to L2; later P·V.","Vector: 2ˣ softmax on each 32 × 280 score block, while the array starts the next block.","Limited by the vector unit: 0.17 ms per layer."]},
+ dec:{rows:.125,cap:["One token: each matmul is a matrix-vector product.","Each core prefetches its quarter of every weight matrix straight from DDR into L2; L3 is bypassed because nothing is reused.","204.7 MB per layer (weights plus 2.3 MB K/V cache), so 5.2 ms per layer at 40 GB/s.","The array uses 1 of 128 accumulator rows (the thin lit strip): QKV needs 197 k cycles of compute against 1.26 M of DDR time.","Limited by DDR: 166.7 ms per action token."]}};
+const setMode=m=>{document.querySelectorAll("#machine [data-m]").forEach(b=>{if(b.tagName==="BUTTON")b.setAttribute("aria-pressed",b.dataset.m===m)});
+  ms.querySelectorAll(".f").forEach(p=>p.classList.toggle("on",p.dataset.m.split(" ").includes(m)));
+  const R=MODES[m].rows;ms.querySelectorAll(".cell").forEach(c=>{const r=+c.dataset.r;c.classList.toggle("on",r<Math.ceil(R));c.style.opacity=r<Math.floor(R)||r>=Math.ceil(R)?"":String(Math.max(.35,R-Math.floor(R)))});
+  $("mcap").innerHTML=MODES[m].cap.map(c=>`<li>${esc(c)}</li>`).join("")};
+document.querySelectorAll("#machine button[data-m]").forEach(b=>b.addEventListener("click",()=>setMode(b.dataset.m)));
+setMode("pre");
+
+/* ---------- step 1 ---------- */
+{let s=`<rect x="20" y="40" width="192" height="192" rx="4" fill="#3a2a44"/>`;
+for(let i=0;i<=16;i++)s+=`<line x1="${20+i*12}" y1="40" x2="${20+i*12}" y2="232" stroke="rgba(255,255,255,.18)"/><line x1="20" y1="${40+i*12}" x2="212" y2="${40+i*12}" stroke="rgba(255,255,255,.18)"/>`;
+s+=`<rect x="20" y="40" width="12" height="12" fill="var(--rose)"/><text x="116" y="28" text-anchor="middle" font-size="13">224 × 224 frame</text><text x="116" y="256" text-anchor="middle" font-size="13">16 × 16 patches of 14 px</text>`;
+const enc=[[70,"DINOv2-L/14","24 layers · 256 × 1024"],[160,"SigLIP-SO400M/14","27 layers · 256 × 1152"]];
+for(const [y,a,b] of enc)s+=`<path d="M214,${y+28} H262" stroke="var(--dusk)" stroke-width="2" marker-end="url(#ar)"/><rect class="box" x="266" y="${y}" width="170" height="56" rx="8"/><text x="351" y="${y+24}" text-anchor="middle" font-size="13" font-weight="600">${a}</text><text x="351" y="${y+43}" text-anchor="middle" font-size="12">${b}</text><path d="M436,${y+28} H470" stroke="var(--dusk)" stroke-width="2"/>`;
+s+=`<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--dusk)"/></marker></defs>`;
+s+=`<path d="M470,98 V188 M470,143 H500" stroke="var(--dusk)" stroke-width="2" fill="none" marker-end="url(#ar)"/><text x="455" y="246" text-anchor="middle" font-size="12">join 2176,</text><text x="455" y="262" text-anchor="middle" font-size="12">project to 4096</text>`;
+s+=`<rect x="504" y="70" width="160" height="146" rx="4" fill="var(--c-compute)" opacity=".85"/><rect x="504" y="216" width="160" height="14" rx="2" fill="var(--rose)"/><text x="584" y="146" text-anchor="middle" font-size="13" font-weight="600">256 visual</text><text x="584" y="252" text-anchor="middle" font-size="12">+ 24 text tokens</text><text x="584" y="276" text-anchor="middle" font-size="13" font-weight="600">prompt 280 × 4096</text><text x="584" y="58" text-anchor="middle" font-size="12">tokens ↓  ·  4096 →</text>`;
+$("f1").innerHTML=s}
+
+/* ---------- step 2 ---------- */
+{const cc=["var(--c-compute)","var(--c-L2)","var(--c-L3)","var(--c-vector)"];let s="";
+s+=`<text x="20" y="22" font-size="13" font-weight="600">DINOv2 QKV: split columns (1×1×4)</text>`;
+s+=`<rect x="20" y="40" width="70" height="120" fill="#3a2a44"/><text x="55" y="178" text-anchor="middle" font-size="12">input</text><text x="55" y="194" text-anchor="middle" font-size="12">256×1024</text><text x="55" y="210" text-anchor="middle" font-size="12">in L3, shared</text>`;
+s+=`<text x="105" y="104" font-size="18">·</text>`;
+for(let i=0;i<4;i++)s+=`<rect x="${120+i*45}" y="40" width="44" height="70" fill="${cc[i]}" opacity=".85"/><text x="${142+i*45}" y="80" text-anchor="middle" font-size="12">c${i}</text>`;
+s+=`<text x="210" y="128" text-anchor="middle" font-size="12">weights 1024×3072</text><text x="210" y="144" text-anchor="middle" font-size="12">768 columns per core</text>`;
+s+=`<text x="315" y="104" font-size="18">=</text>`;
+for(let i=0;i<4;i++)s+=`<rect x="${335+i*45}" y="40" width="44" height="120" fill="${cc[i]}" opacity=".85"/>`;
+s+=`<text x="425" y="178" text-anchor="middle" font-size="12">output 256×3072</text>`;
+s+=`<text x="520" y="22" font-size="13" font-weight="600">Attention: split rows</text>`;
+for(let i=0;i<4;i++)s+=`<rect x="520" y="${40+i*30}" width="150" height="29" fill="${cc[i]}" opacity=".85"/><text x="595" y="${59+i*30}" text-anchor="middle" font-size="12">core ${i}: 64 queries</text>`;
+s+=`<text x="595" y="178" text-anchor="middle" font-size="12">256 queries × 16 heads</text><text x="595" y="194" text-anchor="middle" font-size="12">all 256 keys each</text>`;
+s+=`<text x="20" y="250" font-size="13" font-weight="600">Per vision layer, from DDR: weights only</text>`;
+const w=[["DINOv2",12.6,24],["SigLIP",15.2,27]];w.forEach(([n,mb,L],i)=>{s+=`<rect x="20" y="${266+i*28}" width="${mb*22}" height="20" rx="3" fill="var(--c-DDR)"/><text x="${28+mb*22}" y="${281+i*28}" font-size="12">${n}: ${mb} MB × ${L} layers = ${fmt(mb*L,0)} MB</text>`});
+$("f2").innerHTML=s;
+const rows=["dino","sig"].flatMap(p=>ops(p).map(o=>[PH[p],...o.slice(1)]));
+$("t2").innerHTML=`<thead><tr><th>Model</th><th>Op</th><th>Shape</th><th>Cores</th><th class="r">ms</th><th>Limit</th></tr></thead><tbody>`+rows.map(r=>`<tr><td data-l="Model">${r[0]}</td><td data-l="Op">${esc(r[1])}</td><td class="dims" data-l="Shape">${esc(r[2])}</td><td data-l="Cores">${r[3]}</td><td class="r num" data-l="ms">${fmt(r[5],3)}</td><td data-l="Limit">${pill(r[7])}</td></tr>`).join("")+`</tbody>`}
+
+/* ---------- step 3 ---------- */
+{const W=560;let s=`<defs><marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--dusk)"/></marker></defs>`;
+const st=[["x","280 × 4096 (decode: 1 × 4096)",0,null],["RMSNorm","vector",0,null],["QKV","W 4096 × 12288",50.3,"Q, K, V: 32 heads × 128 each"],["attention","32 heads, causal, d = 128",0,"K/V cache in decode: 2.3 MB"],["Out Proj","W 4096 × 4096",16.8,"+ residual"],["RMSNorm","vector",0,null],["up+gate","W 4096 × 22016",90.2,"SiLU(gate) · up → 11008"],["down","W 11008 × 4096",45.1,"+ residual → next layer"]];
+st.forEach(([n,d,mb,note],i)=>{const y=14+i*62,isW=mb>0;
+  s+=`<rect x="20" y="${y}" width="230" height="44" rx="8" fill="${isW?"#3a2a44":"var(--panel2)"}" stroke="var(--line)"/><text x="34" y="${y+19}" font-size="13" font-weight="600">${n}</text><text x="34" y="${y+36}" font-size="12">${d}</text>`;
+  if(isW){const bw=mb*2.4;s+=`<rect x="270" y="${y+10}" width="${bw}" height="24" rx="3" fill="var(--c-DDR)"/><text x="${276+bw}" y="${y+27}" font-size="12">${mb} MB</text>`}
+  if(note)s+=`<text x="${isW?270:270}" y="${y+(isW?52:27)}" font-size="12" fill="var(--mute)">${note}</text>`;
+  if(i<st.length-1)s+=`<path d="M135,${y+44} V${y+60}" stroke="var(--dusk)" stroke-width="2" marker-end="url(#ar3)"/>`});
+s+=`<text x="20" y="540" font-size="13" font-weight="600">202.4 MB of INT8 weights per layer; × 32 layers = 6.48 GB</text>`;
+$("f3").innerHTML=s;
+const P=ops("pre").filter(o=>o[6]===32),D=ops("dec").filter(o=>o[6]===32);const mx=Math.max(...P.map(o=>o[5]),...D.map(o=>o[5]));
+$("r3").innerHTML=`<div class="br mute" style="font-size:13px"><span>per layer</span><span>prefill (280 tokens) / decode (1 token)</span><span class="v">ms</span></div>`+["QKV","attention","Out Proj","up+gate","down","norms"].map(n=>{const p=P.find(o=>o[1]===n),d=D.find(o=>o[1]===n||(n==="attention"&&o[1]==="attention, cache"));return `<div class="br"><span>${n}</span><span><div class="bar" style="width:${p[5]/mx*100}%;background:${COL[p[7]]}"></div><div class="bar" style="width:${Math.max(.5,d[5]/mx*100)}%;background:${COL[d[7]]};height:10px;margin-top:3px;opacity:.9"></div></span><span class="v">${fmt(p[5],2)} / ${fmt(d[5],2)}</span></div>`}).join("")}
+
+/* ---------- step 4: outer product ---------- */
+{const f=$("f4");const X=110,Y=86,S=256,C=16,cs=S/C,valid=70;
+let s=`<text x="${X}" y="22" font-size="13" font-weight="600">One 128×128 output block on core 0</text>`;
+s+=`<rect id="bv" x="${X}" y="40" width="${S}" height="22" rx="3" fill="var(--c-L3)"/><text x="${X+S+10}" y="56" font-size="12">row k of weights: 128 values</text>`;
+s+=`<rect x="74" y="${Y}" width="22" height="${valid*2}" rx="3" fill="var(--c-L2)" id="av"/><rect x="74" y="${Y+valid*2}" width="22" height="${S-valid*2}" fill="url(#hp4)" stroke="var(--line)"/>`;
+s+=`<text x="66" y="${Y+70}" text-anchor="end" font-size="12">70</text><text x="66" y="${Y+86}" text-anchor="end" font-size="12">tokens</text><text x="66" y="${Y+200}" text-anchor="end" font-size="12">58</text><text x="66" y="${Y+216}" text-anchor="end" font-size="12">padding</text><text x="85" y="${Y-8}" text-anchor="middle" font-size="12">A col</text>`;
+s+=`<defs><pattern id="hp4" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,255,255,.16)" stroke-width="2"/></pattern></defs>`;
+for(let r=0;r<C;r++)for(let k=0;k<C;k++){const pad=r*8>=valid;s+=`<rect class="ac" data-q="${(r>=8?2:0)+(k>=8?1:0)}" data-pad="${pad?1:0}" x="${X+k*cs}" y="${Y+r*cs}" width="${cs-1}" height="${cs-1}" fill="${pad?"url(#hp4)":"#3a2a44"}" stroke="${pad?"var(--line)":"none"}"/>`}
+s+=`<rect id="qhl" x="${X}" y="${Y}" width="${S/2}" height="${S/2}" fill="none" stroke="var(--ink)" stroke-width="3"/>`;
+s+=`<line x1="${X+S/2}" y1="${Y-4}" x2="${X+S/2}" y2="${Y+S+4}" stroke="var(--bg)" stroke-width="3"/><line x1="${X-4}" y1="${Y+S/2}" x2="${X+S+4}" y2="${Y+S/2}" stroke="var(--bg)" stroke-width="3"/>`;
+s+=`<text x="${X+S+14}" y="${Y+20}" font-size="12">4 quadrants of 64×64</text><text x="${X+S+14}" y="${Y+36}" font-size="12">= 4 accumulators per MAC,</text><text x="${X+S+14}" y="${Y+52}" font-size="12">one quadrant per cycle</text>`;
+s+=`<text id="ph4" x="${X+S+14}" y="${Y+100}" font-size="14" font-weight="600"></text><text id="k4" x="${X+S+14}" y="${Y+124}" font-size="13"></text><text id="c4" x="${X+S+14}" y="${Y+144}" font-size="13"></text><text id="b4" x="${X+S+14}" y="${Y+164}" font-size="13"></text>`;
+s+=`<text x="${X+S/2}" y="${Y+S+26}" text-anchor="middle" font-size="12">accumulator: 128 × 128 int32 (each cell = 8×8)</text>`;
+f.innerHTML=s;
+const acs=[...f.querySelectorAll(".ac")];const qhl=$("qhl");
+$("op4").innerHTML=[["96","output blocks per core"],["4,096","steps per block, 4 cycles each"],["1.59 M","array cycles (0.86 M ideal)"],["55%","of accumulator rows hold tokens"]].map(([a,b])=>`<div><b>${a}</b><span>${b}</span></div>`).join("");
+let run=!matchMedia("(prefers-reduced-motion: reduce)").matches,t0=0,blk=1;
+const p4=$("p4");p4.textContent=run?"Pause":"Play";p4.setAttribute("aria-pressed",run);
+const draw4=t=>{const slow=12*450,fast=2600,ro=1400,per=slow+fast+ro;let u=t%per;let k,cyc,phase,q=-1,fill;
+  if(u<slow){cyc=Math.floor(u/450);k=Math.floor(cyc/4)+1;q=cyc%4;phase="Accumulating";fill=k/4096}
+  else if(u<slow+fast){const a=(u-slow)/fast;k=Math.round(4+a*(4096-4));cyc=4*k;q=Math.floor(u/80)%4;phase="Accumulating (fast-forward)";fill=k/4096}
+  else{k=4096;cyc=16384+Math.round((u-slow-fast)/ro*256);phase="Reading out INT8 (256 cycles)";fill=1}
+  blk=Math.floor(t/per)%96+1;
+  const lvl=.25+.75*Math.min(1,fill*1.2+(u<slow?k*.04:0));
+  acs.forEach(a=>{if(a.dataset.pad==="1")return;a.style.fill=`color-mix(in srgb, var(--c-compute) ${Math.round(lvl*100)}%, #3a2a44)`});
+  if(u>=slow+fast){const r=(u-slow-fast)/ro;acs.forEach((a,i)=>{if(a.dataset.pad==="1")return;const row=Math.floor(i/16);if(row<r*9)a.style.fill="var(--c-vector)"})}
+  if(q>=0){qhl.setAttribute("x",110+(q%2)*128);qhl.setAttribute("y",86+Math.floor(q/2)*128);qhl.style.display=""}else qhl.style.display="none";
+  $("ph4").textContent=phase;$("k4").textContent=`step ${k.toLocaleString()} of 4,096`;$("c4").textContent=`cycle ${cyc.toLocaleString()}`;$("b4").textContent=`block ${blk} of 96`};
+const loop4=ts=>{if(!run)return;if(!t0)t0=ts;draw4(ts-t0);requestAnimationFrame(loop4)};
+draw4(2000);if(run)requestAnimationFrame(loop4);
+p4.addEventListener("click",()=>{run=!run;p4.textContent=run?"Pause":"Play";p4.setAttribute("aria-pressed",run);if(run){t0=0;requestAnimationFrame(loop4)}})}
+
+/* ---------- step 5: ping-pong ---------- */
+{const f=$("f5");const qk=.52,pv=.52,sm=1.75,N=5;const ev=[];let ta=0;
+ev.push(["a","Q·Kᵀ",0,qk,0]);let sStart=qk;
+for(let i=0;i<N;i++){const sEnd=sStart+sm;ev.push(["v","softmax",sStart,sEnd,i]);if(i+1<N)ev.push(["a","Q·Kᵀ",sStart,sStart+qk,i+1]);ev.push(["a","P·V",sEnd,sEnd+pv,i]);sStart=sEnd}
+const end=Math.max(...ev.map(e=>e[3]));const X=110,W=500,u=W/end;
+let s=`<text x="20" y="70" font-size="13" font-weight="600">array</text><text x="20" y="140" font-size="13" font-weight="600">vector</text>`;
+for(const [lane,n,a,b,i] of ev){const y=lane==="a"?48:118;const fill=lane==="v"?"var(--c-vector)":n==="P·V"?"color-mix(in srgb, var(--c-compute) 60%, #ffffff)":"var(--c-compute)";s+=`<rect x="${X+a*u}" y="${y}" width="${(b-a)*u-2}" height="34" rx="3" style="fill:${fill}"/>`;if(lane==="v")s+=`<text x="${X+(a+b)/2*u}" y="${y+22}" text-anchor="middle" font-size="12">softmax ${i+1}</text>`}
+s+=`<rect x="${X}" y="196" width="14" height="14" fill="var(--c-compute)"/><text x="${X+20}" y="208" font-size="12">Q·Kᵀ (block i+1 starts while softmax i runs)</text><rect x="${X}" y="220" width="14" height="14" style="fill:color-mix(in srgb, var(--c-compute) 60%, #ffffff)"/><text x="${X+20}" y="232" font-size="12">P·V (needs softmax i)</text>`;
+s+=`<text x="${X}" y="270" font-size="13">Per block: array ≈ 1.0 k cycles, vector ≈ 1.75 k cycles → array busy 59%</text>`;
+s+=`<line id="ph5" x1="${X}" y1="38" x2="${X}" y2="162" stroke="var(--ink)" stroke-width="2"/>`;
+f.innerHTML=s;const ph=$("ph5");
+if(!matchMedia("(prefers-reduced-motion: reduce)").matches){let t0=0;const lp=ts=>{if(!t0)t0=ts;const x=X+((ts-t0)%7000)/7000*W;ph.setAttribute("x1",x);ph.setAttribute("x2",x);requestAnimationFrame(lp)};requestAnimationFrame(lp)}else ph.style.display="none"}
+
+/* ---------- step 6 ---------- */
+{const m=[["QKV, Out, up+gate: 70 × 4096",280],["down: 70 × 11008",752.5]];
+$("m6").innerHTML=m.map(([n,kb])=>`<div class="br" style="grid-template-columns:12.5em minmax(0,1fr) 5.5em"><span>${n}</span><span class="meter"><i style="width:${Math.min(100,kb/800*100)}%;background:${kb>512?"var(--rose)":"var(--c-L2)"}"></i><span class="cap512" style="left:${512/800*100}%"></span></span><span class="v">${fmt(kb,0)} KB</span></div>`).join("")+`<div class="mute" style="font-size:13px">White line: 512 KB L2 per core. The down slice doesn't fit, so down splits columns.</div>`;
+$("t6").innerHTML=`<thead><tr><th>Op</th><th>Split</th><th>Busiest unit</th><th>Limit</th><th class="r">ms</th></tr></thead><tbody>`+[["up+gate","rows: 70 tokens per core","array 2.84 M cycles","compute","3.07"],["down","columns: 1024 per core","L3 1.48 M cycles (47.5 MB)","L3","1.60"]].map(r=>`<tr><td data-l="Op">${r[0]}</td><td data-l="Split">${r[1]}</td><td data-l="Busiest unit">${r[2]}</td><td data-l="Limit">${pill(r[3])}</td><td class="r num" data-l="ms">${r[4]}</td></tr>`).join("")+`</tbody>`}
+
+/* ---------- step 7 ---------- */
+{const parts=[["QKV",50.33],["Out",16.78],["up+gate",90.18],["down",45.09],["K/V",2.32]];
+$("strm").innerHTML=parts.map(([n,mb],i)=>`<div style="flex:${mb} 1 0;animation-delay:${i*.3}s"></div>`).join("");
+$("strml").innerHTML=parts.map(([n,mb])=>`<span style="flex:${mb} 1 0" title="${n} ${mb} MB">${n} ${fmt(mb,1)} MB</span>`).join("");
+$("rg").innerHTML=Array.from({length:128},(_,i)=>`<i class="${i===0?"on":""}"></i>`).join("");
+const D=ops("dec").filter(o=>o[6]===32),mx=Math.max(...D.map(o=>o[5]));
+$("r7").innerHTML=D.map(o=>`<div class="br"><span>${esc(o[1])}</span><span><div class="bar" style="width:${Math.max(.6,o[5]/mx*100)}%;background:${COL[o[7]]}"></div></span><span class="v">${fmt(o[5],3)} ms</span></div>`).join("")}
+
+/* ---------- summary ---------- */
+{const groups=[["dino","DINOv2"],["sig","SigLIP"],["pre","Prefill"],["dec","Decode ×7"]];
+const tot=p=>{const m=Object.fromEntries(LIM.map(l=>[l,0]));for(const s of seq)if(s.phase===p)m[s.lim]+=s.t1-s.t0;return m};
+const big=Math.max(...groups.map(([p])=>Object.values(tot(p)).reduce((a,b)=>a+b,0)));
+$("sumr").innerHTML=groups.map(([p,n])=>{const m=tot(p),t=Object.values(m).reduce((a,b)=>a+b,0);return `<div class="br"><span>${n}</span><span><div class="stk" style="width:${t/big*100}%">${LIM.filter(l=>m[l]>0.05).map(l=>`<span title="${NAME[l]}: ${fmt(m[l])} ms" style="flex:${m[l]} 1 0;background:${COL[l]}"></span>`).join("")}</div></span><span class="v">${fmt(t)} ms</span></div>`}).join("");
+$("tall").innerHTML=`<thead><tr><th>Phase</th><th>Op</th><th>Shape</th><th>Cores</th><th>Tile</th><th class="r">ms</th><th class="r">×n</th><th>Limit</th><th class="r">DDR MB</th><th class="r">L2 KB</th></tr></thead><tbody>`+OPS.map(o=>`<tr><td data-l="Phase">${PH[o[0]]}</td><td data-l="Op">${esc(o[1])}</td><td class="dims" data-l="Shape">${esc(o[2])}</td><td data-l="Cores">${o[3]}</td><td data-l="Tile">${esc(o[4])}</td><td class="r num" data-l="ms">${fmt(o[5],3)}</td><td class="r num" data-l="×n">${o[6]}</td><td data-l="Limit">${pill(o[7])}</td><td class="r num" data-l="DDR MB">${fmt(o[8],2)}</td><td class="r num" data-l="L2 KB">${o[9]}</td></tr>`).join("")+`</tbody>`}
+}
+</script>
+</body>
+</html>

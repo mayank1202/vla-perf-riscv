@@ -1,0 +1,33 @@
+{
+ "name": "Pi0: 3 cameras, 50-action chunk, 10 denoising steps",
+ "kpi": {
+  "type": "vla",
+  "actions_per_inference": 50,
+  "control_hz": 50
+ },
+ "stages": [
+  {
+   "name": "vision",
+   "model": "pi0-vision",
+   "phase": "prefill",
+   "batch": 3,
+   "tokens": 256
+  },
+  {
+   "name": "vlm",
+   "model": "pi0-vlm",
+   "phase": "prefill",
+   "tokens": 800
+  },
+  {
+   "name": "action",
+   "model": "pi0-action-expert",
+   "phase": "parallel_decode",
+   "context": 800,
+   "tokens": 50,
+   "self_attention": true,
+   "repeat": 10
+  }
+ ],
+ "notes": "control_hz assumed: 50 Hz, a typical rate for Pi0's 50-step chunks; set your robot's rate."
+}

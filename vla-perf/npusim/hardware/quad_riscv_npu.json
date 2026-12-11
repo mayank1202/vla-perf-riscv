@@ -1,0 +1,51 @@
+{
+  "name": "Quad-core RISC-V NPU",
+  "notes": "Given: 4 cores, 1 GHz, 512-bit vector, 64x64 INT8 outer-product array (4 accumulators per MAC, so each loaded row and column feeds two of four 64x64 int32 blocks; output path can write INT8), 512 KB L2/core at 64 B/cycle, 8 MB shared L3 at 32 B/cycle per core, 40 GB/s achievable DDR, DDR-to-L2 prefetch. Assumed: vector and matrix units run concurrently, 150 ns DDR latency, 90% prefetch overlap. Cost assumptions are in costs.py.",
+  "freq_ghz": 1.0,
+  "cores": 4,
+  "array": {
+    "rows": 64,
+    "cols": 64,
+    "dataflow": "outer_product",
+    "accumulator_blocks": 4,
+    "per_core": true,
+    "min_rows_per_pass": 128,
+    "writes_int8": true,
+    "macs_per_pe_per_cycle": {
+      "int8": 1
+    }
+  },
+  "vector": {
+    "bits": 512,
+    "overlaps_matrix": true
+  },
+  "attention": {
+    "mechanism": "auto"
+  },
+  "l2": {
+    "kb": 512,
+    "bytes_per_cycle": 64
+  },
+  "l3": {
+    "kb": 8192,
+    "bytes_per_cycle": 32
+  },
+  "ddr": {
+    "gb_per_s": 40,
+    "efficiency": 1.0,
+    "latency_ns": 150,
+    "capacity_gb": 16,
+    "broadcast_via_l3": true
+  },
+  "prefetch_overlap": 0.9,
+  "uncertain": {
+    "prefetch_overlap": [
+      0.6,
+      1.0
+    ],
+    "ddr.latency_ns": [
+      100,
+      300
+    ]
+  }
+}
